@@ -1,0 +1,3904 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>極速迴轉！壽司大作戰</title>
+  <style>
+    /* ==========================================
+       全域與行動端響應式容器樣式設定
+       ========================================== */
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: radial-gradient(circle at center, #3b281e 0%, #1c120c 100%);
+      font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      width: 100vw;
+      height: 100vh;
+      padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      overflow: hidden;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    /* 手機直向時顯示的溫馨橫放提示列（不阻擋遊戲進行） */
+    #mobile-portrait-bar {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: rgba(62, 39, 35, 0.92);
+      color: #ffe082;
+      border: 1.5px solid #d9a066;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: bold;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      z-index: 10;
+    }
+
+    #fullscreenBtn {
+      background: #d84315;
+      color: #fff;
+      border: 1px solid #ffcc80;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    @media screen and (orientation: portrait) and (max-width: 820px) {
+      #mobile-portrait-bar {
+        display: flex;
+      }
+    }
+
+    /* 維持 900x600 (3:2) 比例自適應縮放的外框容器 */
+    #game-wrapper {
+      position: relative;
+      width: min(98vw, calc(96vh * 1.5));
+      height: min(96vh, calc(98vw / 1.5));
+      border-radius: 18px;
+      box-shadow: 0 20px 55px rgba(0, 0, 0, 0.75), 0 0 0 6px #5d3a24, 0 0 0 9px #d9a066;
+      overflow: hidden;
+      background-color: #f7ebd9;
+    }
+
+    /* 支援新式行動瀏覽器動態視窗 (dvh/dvw) 與瀏海安全區扣除 */
+    @supports (height: 100dvh) {
+      body {
+        width: 100dvw;
+        height: 100dvh;
+      }
+      #game-wrapper {
+        width: min(
+          calc(98dvw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+          calc((96dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 1.5)
+        );
+        height: min(
+          calc(96dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+          calc((98dvw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 1.5)
+        );
+      }
+    }
+
+    /* 手機橫向窄螢幕時微調外框圓角以爭取最大觸控面積 */
+    @media screen and (max-height: 500px) {
+      #game-wrapper {
+        border-radius: 10px;
+        box-shadow: 0 8px 25px rgba(0, 0, 0, 0.75), 0 0 0 3px #5d3a24, 0 0 0 5px #d9a066;
+      }
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+      touch-action: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- 手機直向時的橫放與全螢幕輔助提示列 -->
+  <div id="mobile-portrait-bar">
+    <span>📱 建議將手機橫放遊玩，按鈕更大更好按！</span>
+    <button id="fullscreenBtn" type="button">⛶ 全螢幕</button>
+  </div>
+
+  <!-- 遊戲主畫布容器 -->
+  <div id="game-wrapper">
+    <canvas id="gameCanvas" width="900" height="600"></canvas>
+    <!-- 支援預覽環境或本機一鍵選取 / 拖曳載入美術素材圖檔 -->
+    <input type="file" id="assetFileInput" multiple accept="image/*" style="display: none;" />
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 《極速迴轉！壽司大作戰》 (Speedy Kaiten! Sushi Wars)
+     * 純 HTML5 Canvas + 原生 JavaScript + Web Audio API 單檔完整實作
+     * 整合自訂去背 2D 美術素材：餐廳背景 + 3 位去背食客 PNG + 6 款去背壽司與白飯 PNG
+     * 邏輯解析度：900 x 600 (自動響應式縮放與精準座標轉換)
+     * ============================================================================
+     */
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const assetFileInput = document.getElementById('assetFileInput');
+
+    const LOGICAL_WIDTH = 900;
+    const LOGICAL_HEIGHT = 600;
+
+    // 手機 Retina 高解析度畫布自適應倍率（讓文字與去背 PNG 在手機螢幕清晰銳利）
+    let currentDpr = 1;
+    function setupHighDPICanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (currentDpr !== dpr || canvas.width !== LOGICAL_WIDTH * dpr) {
+        currentDpr = dpr;
+        canvas.width = LOGICAL_WIDTH * dpr;
+        canvas.height = LOGICAL_HEIGHT * dpr;
+      }
+      ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+    }
+    setupHighDPICanvas();
+    window.addEventListener('resize', setupHighDPICanvas);
+    window.addEventListener('orientationchange', () => setTimeout(setupHighDPICanvas, 150));
+
+    // ============================================================================
+    // 0. 2D 美術素材管理器（支援最新單張去背 PNG 自動載入、透明邊界緊密對齊與批次拖曳匯入）
+    // ============================================================================
+    const TOTAL_ASSET_COUNT = 10; // 1 張背景 + 3 張食客去背圖 + 6 張壽司/白飯去背圖
+
+    const assets = {
+      bg: null, // 遊戲主場景背景.jpg
+      customers: {
+        normal: null,   // 顧客角色1.png：普通顧客（上班族女孩）
+        bigEater: null, // 顧客角色2.png：大胃王（相撲美食家）
+        critic: null    // 顧客角色3.png：美食評論家（眼鏡筆記紳士）
+      },
+      sushi: {
+        rice: null,          // 白飯.png：醋飯基底（藍盤微笑飯糰）
+        tamago: null,        // 壽司-玉子燒.png：玉子燒（紅盤）
+        tuna: null,          // 壽司-鮪魚.png：鮪魚（銀盤）
+        salmon: null,        // 壽司-三文魚.png：鮭魚/三文魚（金盤）
+        seared_salmon: null, // 壽司-炙燒三文魚.png：炙燒鮭魚/三文魚（黑盤）
+        spoiled: null        // 壽司-變黑發臭.png：變黑發臭壽司（裂紋暗盤）
+      },
+      loadedFlags: { bg: false, customers: false, sushi: false }
+    };
+
+    function refreshAssetFlags() {
+      assets.loadedFlags.bg = Boolean(assets.bg);
+      assets.loadedFlags.customers = Boolean(
+        assets.customers.normal || assets.customers.bigEater || assets.customers.critic
+      );
+      assets.loadedFlags.sushi = Boolean(
+        assets.sushi.rice || assets.sushi.tamago || assets.sushi.tuna ||
+        assets.sushi.salmon || assets.sushi.seared_salmon || assets.sushi.spoiled
+      );
+    }
+
+    function getLoadedAssetCount() {
+      let count = assets.bg ? 1 : 0;
+      if (assets.customers.normal) count++;
+      if (assets.customers.bigEater) count++;
+      if (assets.customers.critic) count++;
+      if (assets.sushi.rice) count++;
+      if (assets.sushi.tamago) count++;
+      if (assets.sushi.tuna) count++;
+      if (assets.sushi.salmon) count++;
+      if (assets.sushi.seared_salmon) count++;
+      if (assets.sushi.spoiled) count++;
+      return count;
+    }
+
+    /**
+     * 處理單張已去背 PNG 素材：
+     * 1. 完整保留原生 PNG Alpha 透明通道（若圖片轉檔時帶有純白外框則自動外部去背，不傷及白飯與衣領）
+     * 2. 自動緊密裁切多餘透明留白邊界，確保所有食客與壽司盤中心、底部精準對齊
+     */
+    function prepareTransparentSprite(img, maxDim = 380) {
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      if (!srcW || !srcH) return img;
+
+      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+      const cw = Math.max(16, Math.round(srcW * scale));
+      const ch = Math.max(16, Math.round(srcH * scale));
+
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = cw;
+      offCanvas.height = ch;
+      const offCtx = offCanvas.getContext('2d');
+      offCtx.imageSmoothingEnabled = true;
+      offCtx.imageSmoothingQuality = 'high';
+      offCtx.drawImage(img, 0, 0, cw, ch);
+
+      try {
+        const imgData = offCtx.getImageData(0, 0, cw, ch);
+        const data = imgData.data;
+        const total = cw * ch;
+
+        // 檢查外框是否已具備原生 PNG 透明通道
+        let transparentBorderPixels = 0;
+        const borderSamples = (cw + ch) * 2;
+        for (let x = 0; x < cw; x++) {
+          if (data[x * 4 + 3] < 180) transparentBorderPixels++;
+          if (data[((ch - 1) * cw + x) * 4 + 3] < 180) transparentBorderPixels++;
+        }
+        for (let y = 0; y < ch; y++) {
+          if (data[(y * cw) * 4 + 3] < 180) transparentBorderPixels++;
+          if (data[(y * cw + (cw - 1)) * 4 + 3] < 180) transparentBorderPixels++;
+        }
+
+        const hasNativeAlpha = transparentBorderPixels > borderSamples * 0.12;
+
+        // 若無原生透明通道（如白底圖），執行外部邊界 BFS 去背，保護角色白領、筆記本與白飯內部像素
+        if (!hasNativeAlpha) {
+          const visited = new Uint8Array(total);
+          const queue = new Int32Array(total);
+          let head = 0;
+          let tail = 0;
+
+          const isExteriorWhite = (pIdx) => {
+            const i4 = pIdx * 4;
+            if (data[i4 + 3] < 25) return true;
+            const r = data[i4], g = data[i4 + 1], b = data[i4 + 2];
+            const minC = Math.min(r, g, b);
+            const maxC = Math.max(r, g, b);
+            return minC >= 232 && (maxC - minC) <= 20;
+          };
+
+          for (let y = 0; y < ch; y++) {
+            for (let x = 0; x < cw; x++) {
+              if (x === 0 || x === cw - 1 || y === 0 || y === ch - 1) {
+                const idx = y * cw + x;
+                if (!visited[idx] && isExteriorWhite(idx)) {
+                  visited[idx] = 1;
+                  queue[tail++] = idx;
+                }
+              }
+            }
+          }
+
+          while (head < tail) {
+            const curr = queue[head++];
+            data[curr * 4 + 3] = 0;
+            const cx = curr % cw;
+            const cy = (curr - cx) / cw;
+
+            if (cx > 0) {
+              const n = curr - 1;
+              if (!visited[n] && isExteriorWhite(n)) { visited[n] = 1; queue[tail++] = n; }
+            }
+            if (cx < cw - 1) {
+              const n = curr + 1;
+              if (!visited[n] && isExteriorWhite(n)) { visited[n] = 1; queue[tail++] = n; }
+            }
+            if (cy > 0) {
+              const n = curr - cw;
+              if (!visited[n] && isExteriorWhite(n)) { visited[n] = 1; queue[tail++] = n; }
+            }
+            if (cy < ch - 1) {
+              const n = curr + cw;
+              if (!visited[n] && isExteriorWhite(n)) { visited[n] = 1; queue[tail++] = n; }
+            }
+          }
+
+          for (let y = 1; y < ch - 1; y++) {
+            for (let x = 1; x < cw - 1; x++) {
+              const idx = y * cw + x;
+              if (visited[idx]) continue;
+              if (visited[idx - 1] || visited[idx + 1] || visited[idx - cw] || visited[idx + cw]) {
+                const i4 = idx * 4;
+                const r = data[i4], g = data[i4 + 1], b = data[i4 + 2];
+                const minC = Math.min(r, g, b);
+                const maxC = Math.max(r, g, b);
+                if (minC >= 195 && (maxC - minC) <= 28) {
+                  const softAlpha = Math.max(0, Math.min(215, Math.round(((238 - minC) / 43) * 215)));
+                  data[i4 + 3] = Math.min(data[i4 + 3], softAlpha);
+                }
+              }
+            }
+          }
+
+          offCtx.putImageData(imgData, 0, 0);
+        }
+
+        // 緊密裁切透明留白外框，讓各角色立繪與各款壽司盤底部與寬度精準一致
+        let minX = cw, minY = ch, maxX = 0, maxY = 0;
+        for (let y = 0; y < ch; y++) {
+          for (let x = 0; x < cw; x++) {
+            if (data[(y * cw + x) * 4 + 3] > 15) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (maxX > minX && maxY > minY) {
+          const pad = 2;
+          const tx = Math.max(0, minX - pad);
+          const ty = Math.max(0, minY - pad);
+          const tw = Math.min(cw - tx, (maxX - minX + 1) + pad * 2);
+          const th = Math.min(ch - ty, (maxY - minY + 1) + pad * 2);
+          const trimmed = document.createElement('canvas');
+          trimmed.width = tw;
+          trimmed.height = th;
+          const tCtx = trimmed.getContext('2d');
+          tCtx.imageSmoothingEnabled = true;
+          tCtx.imageSmoothingQuality = 'high';
+          tCtx.drawImage(offCanvas, tx, ty, tw, th, 0, 0, tw, th);
+          return trimmed;
+        }
+      } catch (err) {
+        // 若於本機 file:// 直接開啟受安全性限制無法讀取像素，針對直向食客立繪自動裁除上下留白
+        if (ch > cw * 1.35) {
+          const ty = Math.round(ch * 0.11);
+          const th = Math.round(ch * 0.80);
+          const fallbackTrim = document.createElement('canvas');
+          fallbackTrim.width = cw;
+          fallbackTrim.height = th;
+          fallbackTrim.getContext('2d').drawImage(offCanvas, 0, ty, cw, th, 0, 0, cw, th);
+          return fallbackTrim;
+        }
+      }
+
+      return offCanvas;
+    }
+
+    /**
+     * 相容舊版合併大圖：使用多邊形遮罩裁切指定區塊並去背
+     */
+    function extractCleanSprite(img, cropBox, polyNorm, maxDim = 420) {
+      const srcW = img.naturalWidth || img.width;
+      const srcH = img.naturalHeight || img.height;
+      const rawW = srcW * cropBox.w;
+      const rawH = srcH * cropBox.h;
+      const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+      const cw = Math.max(16, Math.round(rawW * scale));
+      const ch = Math.max(16, Math.round(rawH * scale));
+
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = cw;
+      offCanvas.height = ch;
+      const offCtx = offCanvas.getContext('2d');
+
+      offCtx.save();
+      offCtx.beginPath();
+      polyNorm.forEach((pt, idx) => {
+        const lx = ((pt[0] - cropBox.x) / cropBox.w) * cw;
+        const ly = ((pt[1] - cropBox.y) / cropBox.h) * ch;
+        if (idx === 0) offCtx.moveTo(lx, ly);
+        else offCtx.lineTo(lx, ly);
+      });
+      offCtx.closePath();
+      offCtx.clip();
+
+      offCtx.drawImage(
+        img,
+        cropBox.x * srcW,
+        cropBox.y * srcH,
+        cropBox.w * srcW,
+        cropBox.h * srcH,
+        0,
+        0,
+        cw,
+        ch
+      );
+      offCtx.restore();
+
+      return prepareTransparentSprite(offCanvas, maxDim);
+    }
+
+    // 相容解析舊版合併圖《顧客角色立繪.jpg》（onlyFillEmpty 為 true 時不覆蓋已載入的新版獨立 PNG）
+    function processCustomerSheet(img, onlyFillEmpty = false) {
+      if (!onlyFillEmpty || !assets.customers.normal) {
+        assets.customers.normal = extractCleanSprite(
+          img,
+          { x: 0.00, y: 0.11, w: 0.34, h: 0.84 },
+          [[0.002, 0.11], [0.335, 0.11], [0.335, 0.535], [0.295, 0.545], [0.295, 0.94], [0.002, 0.94]],
+          380
+        );
+      }
+      if (!onlyFillEmpty || !assets.customers.bigEater) {
+        assets.customers.bigEater = extractCleanSprite(
+          img,
+          { x: 0.29, y: 0.08, w: 0.435, h: 0.86 },
+          [[0.335, 0.08], [0.718, 0.08], [0.718, 0.94], [0.295, 0.94], [0.295, 0.545], [0.335, 0.535]],
+          420
+        );
+      }
+      if (!onlyFillEmpty || !assets.customers.critic) {
+        assets.customers.critic = extractCleanSprite(
+          img,
+          { x: 0.715, y: 0.09, w: 0.285, h: 0.86 },
+          [[0.718, 0.09], [0.998, 0.09], [0.998, 0.95], [0.718, 0.95]],
+          380
+        );
+      }
+      refreshAssetFlags();
+    }
+
+    // 相容解析舊版合併圖《壽司與盤子圖示組.jpg》
+    function processSushiSheet(img, onlyFillEmpty = false) {
+      if (!onlyFillEmpty || !assets.sushi.salmon) {
+        assets.sushi.salmon = extractCleanSprite(
+          img,
+          { x: 0.02, y: 0.03, w: 0.48, h: 0.37 },
+          [[0.02, 0.03], [0.50, 0.03], [0.50, 0.325], [0.31, 0.395], [0.02, 0.395]],
+          320
+        );
+      }
+      if (!onlyFillEmpty || !assets.sushi.tuna) {
+        assets.sushi.tuna = extractCleanSprite(
+          img,
+          { x: 0.50, y: 0.03, w: 0.48, h: 0.37 },
+          [[0.50, 0.03], [0.98, 0.03], [0.98, 0.395], [0.67, 0.395], [0.50, 0.325]],
+          320
+        );
+      }
+      if (!onlyFillEmpty || !assets.sushi.tamago) {
+        assets.sushi.tamago = extractCleanSprite(
+          img,
+          { x: 0.27, y: 0.32, w: 0.46, h: 0.34 },
+          [
+            [0.50, 0.325], [0.67, 0.395], [0.725, 0.51], [0.633, 0.60],
+            [0.56, 0.648], [0.50, 0.655], [0.41, 0.635], [0.31, 0.59],
+            [0.275, 0.50], [0.32, 0.395]
+          ],
+          320
+        );
+      }
+      if (!onlyFillEmpty || !assets.sushi.seared_salmon) {
+        assets.sushi.seared_salmon = extractCleanSprite(
+          img,
+          { x: 0.02, y: 0.58, w: 0.48, h: 0.39 },
+          [[0.02, 0.58], [0.31, 0.59], [0.44, 0.645], [0.495, 0.78], [0.495, 0.97], [0.02, 0.97]],
+          320
+        );
+      }
+      if (!onlyFillEmpty || !assets.sushi.spoiled) {
+        assets.sushi.spoiled = extractCleanSprite(
+          img,
+          { x: 0.50, y: 0.50, w: 0.48, h: 0.47 },
+          [
+            [0.725, 0.50], [0.98, 0.50], [0.98, 0.97], [0.505, 0.97],
+            [0.505, 0.75], [0.58, 0.645], [0.633, 0.60]
+          ],
+          340
+        );
+      }
+      refreshAssetFlags();
+    }
+
+    /**
+     * 智慧辨識匯入的圖片（支援全部 10 張獨立去背圖檔名與色彩特徵自動歸位）
+     */
+    function classifyAndApplyImage(img, fileName = '') {
+      const name = fileName.toLowerCase();
+      let resultLabel = '';
+
+      // 1. 餐廳主場景背景
+      if (name.includes('背景') || name.includes('場景') || name.includes('bg') || name.includes('圖1')) {
+        assets.bg = img;
+        resultLabel = '背景餐廳圖';
+      }
+      // 2. 單張已去背壽司與白飯 PNG（先檢查「炙燒」再檢查「三文魚/鮭魚」，避免重疊關鍵字）
+      else if (name.includes('炙燒') || name.includes('seared')) {
+        assets.sushi.seared_salmon = prepareTransparentSprite(img, 320);
+        resultLabel = '壽司：炙燒三文魚';
+      } else if (name.includes('三文魚') || name.includes('鮭') || name.includes('salmon')) {
+        assets.sushi.salmon = prepareTransparentSprite(img, 320);
+        resultLabel = '壽司：三文魚';
+      } else if (name.includes('鮪') || name.includes('吞拿') || name.includes('tuna')) {
+        assets.sushi.tuna = prepareTransparentSprite(img, 320);
+        resultLabel = '壽司：鮪魚';
+      } else if (name.includes('玉子') || name.includes('蛋') || name.includes('tamago')) {
+        assets.sushi.tamago = prepareTransparentSprite(img, 320);
+        resultLabel = '壽司：玉子燒';
+      } else if (name.includes('變黑') || name.includes('發臭') || name.includes('臭') || name.includes('壞') || name.includes('spoiled')) {
+        assets.sushi.spoiled = prepareTransparentSprite(img, 340);
+        resultLabel = '壽司：變黑發臭';
+      } else if (name.includes('白飯') || name.includes('醋飯') || name.includes('飯') || name.includes('rice')) {
+        assets.sushi.rice = prepareTransparentSprite(img, 320);
+        resultLabel = '食材：白飯（醋飯）';
+      }
+      // 3. 單張已去背食客角色 PNG（顧客角色1 / 2 / 3）
+      else if (
+        name.includes('角色1') || name.includes('角色 1') ||
+        name.includes('顧客1') || name.includes('食客1') || name.includes('normal')
+      ) {
+        assets.customers.normal = prepareTransparentSprite(img, 400);
+        resultLabel = '食客1：普通顧客';
+      } else if (
+        name.includes('角色2') || name.includes('角色 2') ||
+        name.includes('顧客2') || name.includes('食客2') ||
+        name.includes('大胃') || name.includes('bigeater')
+      ) {
+        assets.customers.bigEater = prepareTransparentSprite(img, 420);
+        resultLabel = '食客2：大胃王';
+      } else if (
+        name.includes('角色3') || name.includes('角色 3') ||
+        name.includes('顧客3') || name.includes('食客3') ||
+        name.includes('評論') || name.includes('critic')
+      ) {
+        assets.customers.critic = prepareTransparentSprite(img, 400);
+        resultLabel = '食客3：美食評論家';
+      }
+      // 4. 相容舊版合併圖檔
+      else if (name.includes('立繪') || name.includes('圖2')) {
+        processCustomerSheet(img, false);
+        resultLabel = '食客角色立繪組';
+      } else if (name.includes('圖示組') || name.includes('盤子圖示') || name.includes('圖3')) {
+        processSushiSheet(img, false);
+        resultLabel = '壽司與盤子圖示組';
+      }
+      // 5. 若檔名被重新命名，依據長寬比例與盤緣色彩自動精準分類
+      else {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const ratio = w / Math.max(1, h);
+
+        if (ratio < 0.82) {
+          // 直向單人角色去背圖
+          const sp = prepareTransparentSprite(img, 410);
+          const spRatio = sp.width / Math.max(1, sp.height);
+          if (spRatio > 0.77) {
+            assets.customers.bigEater = sp;
+            resultLabel = '食客2：大胃王';
+          } else {
+            let isNavySuit = true;
+            try {
+              const px = sp.getContext('2d').getImageData(Math.floor(sp.width * 0.5), Math.floor(sp.height * 0.82), 1, 1).data;
+              isNavySuit = px[2] > px[0];
+            } catch (e) {}
+            if (isNavySuit) {
+              assets.customers.normal = sp;
+              resultLabel = '食客1：普通顧客';
+            } else {
+              assets.customers.critic = sp;
+              resultLabel = '食客3：美食評論家';
+            }
+          }
+        } else {
+          let cornerAlpha = 255;
+          let cornerBrightness = 255;
+          try {
+            const probe = document.createElement('canvas');
+            probe.width = 8;
+            probe.height = 8;
+            const pCtx = probe.getContext('2d');
+            pCtx.drawImage(img, 0, 0, 8, 8);
+            const d = pCtx.getImageData(0, 0, 8, 8).data;
+            cornerAlpha = (d[3] + d[31]) / 2;
+            cornerBrightness = (d[0] + d[1] + d[2] + d[28] + d[29] + d[30]) / 6;
+          } catch (e) {}
+
+          if (cornerAlpha > 220 && cornerBrightness < 185) {
+            assets.bg = img;
+            resultLabel = '背景餐廳圖';
+          } else if (ratio >= 1.65) {
+            processCustomerSheet(img, false);
+            resultLabel = '食客角色立繪組';
+          } else {
+            // 單盤壽司或白飯色彩判別
+            const sp = prepareTransparentSprite(img, 330);
+            const spRatio = sp.width / Math.max(1, sp.height);
+            let r = 160, g = 160, b = 160;
+            try {
+              const sCtx = sp.getContext('2d');
+              const p1 = sCtx.getImageData(Math.floor(sp.width * 0.12), Math.floor(sp.height * 0.68), 1, 1).data;
+              const p2 = sCtx.getImageData(Math.floor(sp.width * 0.88), Math.floor(sp.height * 0.68), 1, 1).data;
+              r = (p1[0] + p2[0]) / 2;
+              g = (p1[1] + p2[1]) / 2;
+              b = (p1[2] + p2[2]) / 2;
+            } catch (e) {}
+
+            if (spRatio < 1.12) {
+              assets.sushi.spoiled = sp;
+              resultLabel = '壽司：變黑發臭';
+            } else if (b > r + 45 && b > g + 15) {
+              assets.sushi.rice = sp;
+              resultLabel = '食材：白飯（醋飯）';
+            } else if (r > g + 65 && r > b + 65) {
+              assets.sushi.tamago = sp;
+              resultLabel = '壽司：玉子燒';
+            } else if (r > 150 && g > 105 && b < 90) {
+              assets.sushi.salmon = sp;
+              resultLabel = '壽司：三文魚';
+            } else if (r < 68 && g < 68 && b < 68) {
+              assets.sushi.seared_salmon = sp;
+              resultLabel = '壽司：炙燒三文魚';
+            } else {
+              assets.sushi.tuna = sp;
+              resultLabel = '壽司：鮪魚';
+            }
+          }
+        }
+      }
+
+      refreshAssetFlags();
+      return resultLabel;
+    }
+
+    // 處理使用者選取或一次拖曳多張去背 PNG 圖檔
+    function handleImportedFiles(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      const imageFiles = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      imageFiles.forEach((file, idx) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const label = classifyAndApplyImage(img, file.name);
+          const colX = imageFiles.length > 3 ? (idx % 2 === 0 ? 310 : 590) : 450;
+          const rowY = 115 + Math.floor(idx / 2) * 24;
+          addFloatingText(colX, Math.min(240, rowY), `✅ ${label}`, '#69f0ae', 16);
+          if (idx === 0) sound.playPop(560, 880, 0.1);
+        };
+        img.src = url;
+      });
+    }
+
+    // 啟動時自動載入同資料夾下的 10 張美術素材（背景 + 3 張食客去背 PNG + 6 張壽司與白飯去背 PNG）
+    function initDefaultAssets() {
+      const individualSources = [
+        { src: '遊戲主場景背景.jpg', apply: (img) => { assets.bg = img; } },
+        { src: '顧客角色1.png', apply: (img) => { assets.customers.normal = prepareTransparentSprite(img, 400); } },
+        { src: '顧客角色2.png', apply: (img) => { assets.customers.bigEater = prepareTransparentSprite(img, 420); } },
+        { src: '顧客角色3.png', apply: (img) => { assets.customers.critic = prepareTransparentSprite(img, 400); } },
+        { src: '白飯.png', apply: (img) => { assets.sushi.rice = prepareTransparentSprite(img, 320); } },
+        { src: '壽司-玉子燒.png', apply: (img) => { assets.sushi.tamago = prepareTransparentSprite(img, 320); } },
+        { src: '壽司-鮪魚.png', apply: (img) => { assets.sushi.tuna = prepareTransparentSprite(img, 320); } },
+        { src: '壽司-三文魚.png', apply: (img) => { assets.sushi.salmon = prepareTransparentSprite(img, 320); } },
+        { src: '壽司-炙燒三文魚.png', apply: (img) => { assets.sushi.seared_salmon = prepareTransparentSprite(img, 320); } },
+        { src: '壽司-變黑發臭.png', apply: (img) => { assets.sushi.spoiled = prepareTransparentSprite(img, 340); } }
+      ];
+
+      individualSources.forEach(item => {
+        const img = new Image();
+        img.onload = () => {
+          item.apply(img);
+          refreshAssetFlags();
+        };
+        img.src = item.src;
+      });
+
+      // 備援相容：若部分環境僅放置舊版合併圖，僅填補尚未載入的空缺欄位，絕不覆蓋新版去背 PNG
+      const fallbackSheets = [
+        { src: '顧客角色立繪.jpg', apply: (img) => processCustomerSheet(img, true) },
+        { src: '壽司與盤子圖示組.jpg', apply: (img) => processSushiSheet(img, true) }
+      ];
+      fallbackSheets.forEach(sheet => {
+        const img = new Image();
+        img.onload = () => sheet.apply(img);
+        img.src = sheet.src;
+      });
+    }
+
+    initDefaultAssets();
+
+    assetFileInput.addEventListener('change', (e) => {
+      handleImportedFiles(e.target.files);
+      assetFileInput.value = '';
+    });
+
+    const gameWrapperEl = document.getElementById('game-wrapper');
+    gameWrapperEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+    gameWrapperEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files) {
+        sound.unlock();
+        handleImportedFiles(e.dataTransfer.files);
+      }
+    });
+
+    // ============================================================================
+    // 1. 遊戲常數與資料定義
+    // ============================================================================
+    const SUSHI_TYPES = {
+      tamago: {
+        id: 'tamago',
+        name: '玉子燒',
+        price: 10,
+        plateColor: '#d94336',      // 紅盤
+        plateRim: '#ff7b6e',
+        plateDark: '#99251b'
+      },
+      tuna: {
+        id: 'tuna',
+        name: '鮪魚',
+        price: 20,
+        plateColor: '#9aa5b1',      // 銀盤
+        plateRim: '#e4e7eb',
+        plateDark: '#616e7c'
+      },
+      salmon: {
+        id: 'salmon',
+        name: '鮭魚',
+        price: 30,
+        plateColor: '#e6a817',      // 金盤
+        plateRim: '#ffe066',
+        plateDark: '#9c6f08'
+      },
+      seared_salmon: {
+        id: 'seared_salmon',
+        name: '炙燒鮭魚',
+        price: 50,
+        plateColor: '#2d3136',      // 黑盤
+        plateRim: '#68707a',
+        plateDark: '#121417'
+      }
+    };
+
+    const CUSTOMER_TYPES = {
+      normal: {
+        type: 'normal',
+        label: '普通顧客',
+        neededCount: 1,
+        patienceTime: 24, // 秒
+        starGain: 0.15,
+        starPenalty: 0.35
+      },
+      bigEater: {
+        type: 'bigEater',
+        label: '大胃王',
+        neededCount: 3,
+        patienceTime: 34, // 秒
+        starGain: 0.3,
+        starPenalty: 0.45
+      },
+      critic: {
+        type: 'critic',
+        label: '美食評論家',
+        neededCount: 1,
+        patienceTime: 16, // 耐心較短
+        starGain: 0.6,    // 成功大幅加星
+        starPenalty: 0.6
+      }
+    };
+
+    // 4 個座位 X 座標與對應循環軌道取餐進度點
+    const SEAT_X = [175, 355, 545, 725];
+    const BELT_MAX_PLATES = 12;      // 循環軌道容量上限
+    const GAME_DURATION = 90;        // 營業時間 90 秒
+    const COMBO_WINDOW = 5.0;        // 5 秒內連續收盤累計 Combo
+    const SPOIL_LAPS = 3;            // 繞行 >= 3 圈變黑發臭
+
+    // ============================================================================
+    // 2. Web Audio API 音效合成器（無外部音檔，純程式合成）
+    // ============================================================================
+    class SoundManager {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.torchNoiseNode = null;
+        this.torchGainNode = null;
+        this._iosUnlocked = false;
+      }
+
+      // 首次使用者互動時解鎖 AudioContext（完整支援 iOS Safari 靜音解鎖與來電/切頁後恢復）
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
+            this.ctx.resume();
+          }
+          if (!this._iosUnlocked) {
+            try {
+              const buf = this.ctx.createBuffer(1, 1, 22050);
+              const src = this.ctx.createBufferSource();
+              src.buffer = buf;
+              src.connect(this.ctx.destination);
+              src.start(0);
+              this._iosUnlocked = true;
+            } catch (e) {}
+          }
+        }
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        if (this.muted) this.stopTorchSizzle();
+      }
+
+      // 點擊食材/按鈕清脆啵聲
+      playPop(freq = 520, endFreq = 760, duration = 0.08) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      // 放入循環軌道木盤聲
+      playPlaceBelt() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.11);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.11);
+      }
+
+      // 特急軌道發射「咻——」音效
+      playExpressWhoosh() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        // 滑音振盪器
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(1150, now + 0.22);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.35);
+
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+
+      // 炙燒噴槍長按：雙頻合成「呼呼瓦斯噴射火焰聲 + 高頻油脂滋滋聲」
+      startTorchSizzle() {
+        if (this.muted || !this.ctx || this.torchNoiseNode) return;
+        const now = this.ctx.currentTime;
+        const bufferSize = Math.floor(this.ctx.sampleRate * 1.5);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        // 1. 低中頻濾波：模擬瓦斯噴槍「呼呼——」噴射氣流聲
+        const roarFilter = this.ctx.createBiquadFilter();
+        roarFilter.type = 'lowpass';
+        roarFilter.frequency.setValueAtTime(460, now);
+        roarFilter.Q.value = 1.6;
+
+        const roarGain = this.ctx.createGain();
+        roarGain.gain.setValueAtTime(0.28, now);
+
+        // 2. 高頻帶通濾波：模擬鮭魚油脂受熱「滋滋——」焦香聲
+        const sizzleFilter = this.ctx.createBiquadFilter();
+        sizzleFilter.type = 'bandpass';
+        sizzleFilter.frequency.setValueAtTime(2600, now);
+        sizzleFilter.Q.value = 1.1;
+
+        const sizzleGain = this.ctx.createGain();
+        sizzleGain.gain.setValueAtTime(0.14, now);
+
+        const masterGain = this.ctx.createGain();
+        masterGain.gain.setValueAtTime(0.01, now);
+        masterGain.gain.exponentialRampToValueAtTime(1.0, now + 0.06);
+
+        noise.connect(roarFilter);
+        roarFilter.connect(roarGain);
+        roarGain.connect(masterGain);
+
+        noise.connect(sizzleFilter);
+        sizzleFilter.connect(sizzleGain);
+        sizzleGain.connect(masterGain);
+
+        masterGain.connect(this.ctx.destination);
+        noise.start();
+
+        this.torchNoiseNode = noise;
+        this.torchGainNode = masterGain;
+      }
+
+      stopTorchSizzle() {
+        if (this.torchNoiseNode) {
+          try {
+            this.torchNoiseNode.stop();
+            this.torchNoiseNode.disconnect();
+          } catch (e) {}
+          this.torchNoiseNode = null;
+          this.torchGainNode = null;
+        }
+      }
+
+      // 炙燒完成叮聲
+      playSearComplete() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [660, 880, 1320].forEach((f, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, now + idx * 0.055);
+          gain.gain.setValueAtTime(0.2, now + idx * 0.055);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.22);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.055);
+          osc.stop(now + idx * 0.055 + 0.22);
+        });
+      }
+
+      // 收盤清脆金幣聲（隨 Combo 升高音調）
+      playCoin(combo = 1) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const pitchBoost = Math.min(combo - 1, 10) * 55;
+        const f1 = 987.77 + pitchBoost;
+        const f2 = 1318.51 + pitchBoost;
+
+        [f1, f2].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.065);
+          gain.gain.setValueAtTime(0.24, now + i * 0.065);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.25);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + i * 0.065);
+          osc.stop(now + i * 0.065 + 0.25);
+        });
+      }
+
+      // 顧客吃下壽司滿足音效
+      playEat() {
+        if (this.muted || !this.ctx) return;
+        this.playPop(420, 620, 0.09);
+      }
+
+      // 顧客生氣離開或錯誤提示音
+      playAngry() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.linearRampToValueAtTime(125, now + 0.35);
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+
+      // 銷毀變質壽司或丟棄備餐音效
+      playTrash() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(85, now + 0.16);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      }
+
+      // 錯誤輕提示
+      playWarn() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(250, now);
+        osc.frequency.setValueAtTime(190, now + 0.07);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      }
+    }
+
+    const sound = new SoundManager();
+
+    // ============================================================================
+    // 3. 循環橢圓軌道幾何參數與路徑計算
+    // ============================================================================
+    const BELT_GEOM = {
+      leftX: 135,
+      rightX: 765,
+      topY: 312,
+      bottomY: 400,
+      radius: 44
+    };
+    BELT_GEOM.straightLen = BELT_GEOM.rightX - BELT_GEOM.leftX; // 630
+    BELT_GEOM.arcLen = Math.PI * BELT_GEOM.radius;              // ~138.23
+    BELT_GEOM.totalLen = BELT_GEOM.straightLen * 2 + BELT_GEOM.arcLen * 2; // ~1536.46
+
+    /**
+     * 根據軌道正規化距離 u (0 ~ 1) 取得順時針座標 (x, y)
+     * 起點 u=0 設定在底部中央 (x=450, y=400)，順時針往左 -> 左彎 -> 上排往右(經過1~4號桌) -> 右彎 -> 回到下排中央
+     */
+    function getBeltPoint(u) {
+      const wrappedU = ((u % 1) + 1) % 1;
+      let d = wrappedU * BELT_GEOM.totalLen;
+
+      const halfBottom = BELT_GEOM.straightLen / 2; // 315 (從 450 往左到 135)
+      // 1. 下排左半段：從中央 (450, 400) 往左到 (135, 400)
+      if (d <= halfBottom) {
+        return { x: 450 - d, y: BELT_GEOM.bottomY };
+      }
+      d -= halfBottom;
+
+      // 2. 左側半圓弧：從 (135, 400) 順時針繞到 (135, 312)，角度 PI/2 -> 3*PI/2
+      if (d <= BELT_GEOM.arcLen) {
+        const angle = Math.PI / 2 + (d / BELT_GEOM.arcLen) * Math.PI;
+        const cy = (BELT_GEOM.topY + BELT_GEOM.bottomY) / 2;
+        return {
+          x: BELT_GEOM.leftX + Math.cos(angle) * BELT_GEOM.radius,
+          y: cy + Math.sin(angle) * BELT_GEOM.radius
+        };
+      }
+      d -= BELT_GEOM.arcLen;
+
+      // 3. 上排直線（顧客面前）：從 (135, 312) 往右到 (765, 312)
+      if (d <= BELT_GEOM.straightLen) {
+        return { x: BELT_GEOM.leftX + d, y: BELT_GEOM.topY };
+      }
+      d -= BELT_GEOM.straightLen;
+
+      // 4. 右側半圓弧：從 (765, 312) 順時針繞到 (765, 400)，角度 -PI/2 -> PI/2
+      if (d <= BELT_GEOM.arcLen) {
+        const angle = -Math.PI / 2 + (d / BELT_GEOM.arcLen) * Math.PI;
+        const cy = (BELT_GEOM.topY + BELT_GEOM.bottomY) / 2;
+        return {
+          x: BELT_GEOM.rightX + Math.cos(angle) * BELT_GEOM.radius,
+          y: cy + Math.sin(angle) * BELT_GEOM.radius
+        };
+      }
+      d -= BELT_GEOM.arcLen;
+
+      // 5. 下排右半段：從 (765, 400) 往左回到 (450, 400)
+      return { x: BELT_GEOM.rightX - d, y: BELT_GEOM.bottomY };
+    }
+
+    // ============================================================================
+    // 4. 遊戲狀態管理與互動按鈕區塊定義
+    // ============================================================================
+    const game = {
+      scene: 'START', // 'START' | 'PLAYING' | 'RESULT'
+      money: 0,
+      stars: 3.0,
+      timeLeft: GAME_DURATION,
+      combo: 0,
+      maxCombo: 0,
+      comboTimer: 0,
+      servedCustomers: 0,
+      beltOffset: 0,
+
+      // 4 個座位陣列（存放顧客物件與桌面上待回收的空盤堆）
+      seats: [],
+      // 下層循環軌道壽司陣列
+      beltPlates: [],
+      // 上層特急軌道穿梭載具陣列
+      expressTrains: [],
+      // 廚房中央備餐檯狀態
+      prep: {
+        hasRice: false,
+        topping: null,        // null | 'tamago' | 'tuna' | 'salmon' | 'seared_salmon'
+        isSearing: false,
+        searProgress: 0,      // 0 ~ 1 (1秒完成)
+        torchEnter: 0,        // 0 ~ 1 瓦斯噴槍滑入與收起動畫進度
+        flashAlpha: 0,        // 炙燒完成瞬間的華麗閃光強度
+        scaleAnim: 1
+      },
+      // 視覺回饋粒子、煙霧與飄浮文字
+      particles: [],
+      smokePuffs: [],
+      floatingTexts: [],
+
+      // 滑鼠/觸控狀態
+      pointer: { x: 0, y: 0, down: false }
+    };
+
+    // UI 按鈕區域定義（邏輯座標 900x600）
+    const UI_BUTTONS = {
+      mute: { x: 848, y: 10, w: 40, h: 34, id: 'mute' },
+      startBtn: { x: 330, y: 492, w: 240, h: 58, id: 'startBtn' },
+      restartBtn: { x: 330, y: 492, w: 240, h: 58, id: 'restartBtn' },
+
+      // 左側食材區按鈕
+      rice: { x: 24, y: 458, w: 78, h: 62, id: 'rice', label: '醋飯', sub: '基底必備' },
+      tamago: { x: 110, y: 458, w: 78, h: 62, id: 'tamago', label: '玉子燒', sub: '$10 紅盤' },
+      tuna: { x: 196, y: 458, w: 78, h: 62, id: 'tuna', label: '鮪魚', sub: '$20 銀盤' },
+      salmon: { x: 282, y: 458, w: 78, h: 62, id: 'salmon', label: '鮭魚', sub: '$30 金盤' },
+      torch: { x: 24, y: 528, w: 336, h: 54, id: 'torch', label: '炙燒噴槍（按住 1 秒升級炙燒鮭魚 $50）' },
+
+      // 中央砧板重做按鈕（移至砧板左下角，騰出砧板右側空間給動態瓦斯噴槍）
+      discardPrep: { x: 386, y: 542, w: 50, h: 32, id: 'discardPrep', label: '重做' },
+
+      // 右側出餐按鈕區
+      sendBelt: { x: 592, y: 456, w: 284, h: 56, id: 'sendBelt', label: '放入循環軌道' },
+      express1: { x: 592, y: 522, w: 66, h: 60, id: 'express_0', seatIdx: 0, label: '1號桌' },
+      express2: { x: 665, y: 522, w: 66, h: 60, id: 'express_1', seatIdx: 1, label: '2號桌' },
+      express3: { x: 738, y: 522, w: 66, h: 60, id: 'express_2', seatIdx: 2, label: '3號桌' },
+      express4: { x: 810, y: 522, w: 66, h: 60, id: 'express_3', seatIdx: 3, label: '4號桌' }
+    };
+
+    // 初始化或重置整場遊戲
+    function resetGame() {
+      game.money = 0;
+      game.stars = 3.0;
+      game.timeLeft = GAME_DURATION;
+      game.combo = 0;
+      game.maxCombo = 0;
+      game.comboTimer = 0;
+      game.servedCustomers = 0;
+      game.beltPlates = [];
+      game.expressTrains = [];
+      game.particles = [];
+      game.smokePuffs = [];
+      game.floatingTexts = [];
+      sound.stopTorchSizzle();
+
+      game.prep = {
+        hasRice: false,
+        topping: null,
+        isSearing: false,
+        searProgress: 0,
+        torchEnter: 0,
+        flashAlpha: 0,
+        scaleAnim: 1
+      };
+
+      game.seats = SEAT_X.map((x, idx) => ({
+        index: idx,
+        x: x,
+        y: 158,
+        customer: null,
+        emptyPlates: null, // { sushiId, count, isBigEaterBonus, scaleAnim, pulse }
+        spawnCooldown: 0.6 + idx * 0.9
+      }));
+
+      game.scene = 'PLAYING';
+    }
+
+    // ============================================================================
+    // 5. 特效工具函式（飄浮文字、火星粒子與香氣白煙）
+    // ============================================================================
+    function addFloatingText(x, y, text, color = '#fff', size = 20, stroke = '#3b2314') {
+      game.floatingTexts.push({
+        x,
+        y,
+        text,
+        color,
+        stroke,
+        size,
+        vy: -48,
+        life: 1.25,
+        maxLife: 1.25
+      });
+    }
+
+    function spawnParticles(x, y, color, count = 10, speed = 90) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = (0.3 + Math.random() * 0.7) * speed;
+        game.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 20,
+          radius: 3 + Math.random() * 4,
+          color,
+          life: 0.45 + Math.random() * 0.35,
+          maxLife: 0.8
+        });
+      }
+    }
+
+    // 產生炙燒時往上飄散的柔和白色香氣煙霧團
+    function spawnSmokePuff(x, y) {
+      game.smokePuffs.push({
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: -12 + (Math.random() - 0.5) * 24,
+        vy: -28 - Math.random() * 22,
+        radius: 5 + Math.random() * 5,
+        growRate: 14 + Math.random() * 8,
+        life: 0.75 + Math.random() * 0.3,
+        maxLife: 1.05
+      });
+    }
+
+    // ============================================================================
+    // 6. 顧客生成與行為邏輯
+    // ============================================================================
+    function createRandomCustomer(seatIndex) {
+      // 隨機決定顧客類型（普通 58%、大胃王 22%、美食評論家 20%）
+      const roll = Math.random();
+      let cSpec = CUSTOMER_TYPES.normal;
+      if (roll > 0.78) {
+        cSpec = CUSTOMER_TYPES.critic;
+      } else if (roll > 0.56) {
+        cSpec = CUSTOMER_TYPES.bigEater;
+      }
+
+      // 隨機決定想吃的壽司（隨時間微幅提高炙燒鮭魚機率）
+      const sushiKeys = ['tamago', 'tuna', 'salmon', 'seared_salmon'];
+      const weights = [0.26, 0.28, 0.26, 0.20];
+      let r = Math.random();
+      let wantedId = 'salmon';
+      for (let i = 0; i < sushiKeys.length; i++) {
+        if (r < weights[i]) {
+          wantedId = sushiKeys[i];
+          break;
+        }
+        r -= weights[i];
+      }
+
+      // 隨機外觀配色
+      const hairColors = ['#3b2820', '#63412c', '#25262e', '#7c4d2b', '#4f3a4b'];
+      const clothesColors = ['#4a7c59', '#3d5a80', '#985277', '#c86d51', '#5c6b73', '#7b52ab'];
+
+      return {
+        seatIndex,
+        type: cSpec.type,
+        label: cSpec.label,
+        wantedSushi: wantedId,
+        needed: cSpec.neededCount,
+        eaten: 0,
+        patience: cSpec.patienceTime,
+        maxPatience: cSpec.patienceTime,
+        starGain: cSpec.starGain,
+        starPenalty: cSpec.starPenalty,
+        chewTimer: 0,          // >0 代表正在咀嚼享用中
+        criticWarnCooldown: 0, // 避免評論家對同盤洗版提示
+        enterAnim: 0,          // 0 -> 1 彈跳入座動畫
+        hairColor: hairColors[Math.floor(Math.random() * hairColors.length)],
+        shirtColor: clothesColors[Math.floor(Math.random() * clothesColors.length)]
+      };
+    }
+
+    // 顧客成功吃到一盤壽司
+    function feedCustomer(seat, customer, sushiId) {
+      customer.eaten += 1;
+      customer.chewTimer = 0.9;
+      // 稍微回復一點耐心避免最後一口吃一半離開
+      customer.patience = Math.min(customer.maxPatience, customer.patience + 3.5);
+      sound.playEat();
+      spawnParticles(seat.x, seat.y + 20, '#ffd166', 10, 85);
+
+      // 若全部需求盤數已滿足
+      if (customer.eaten >= customer.needed) {
+        // 延遲一點點時間吃完後留下空盤離開
+        customer.finishingTimer = 0.75;
+      }
+    }
+
+    // 顧客用餐完畢開心離開，在桌上留下空盤堆
+    function completeCustomerOrder(seat, customer) {
+      game.servedCustomers += 1;
+
+      // 增加星級評價
+      const oldStars = game.stars;
+      game.stars = Math.min(5.0, +(game.stars + customer.starGain).toFixed(2));
+
+      if (customer.type === 'critic') {
+        addFloatingText(seat.x, seat.y - 30, `評論家大好評! ★+${customer.starGain}`, '#ffda44', 18);
+        spawnParticles(seat.x, seat.y - 10, '#ffe066', 18, 120);
+      } else {
+        const diff = +(game.stars - oldStars).toFixed(2);
+        if (diff > 0) {
+          addFloatingText(seat.x, seat.y - 25, `美味滿足! ★+${diff}`, '#a8e6cf', 16);
+        }
+      }
+
+      // 在桌上留下對應顏色與數量的空盤，等待玩家點擊回收結算
+      seat.emptyPlates = {
+        sushiId: customer.wantedSushi,
+        count: customer.needed,
+        isBigEaterBonus: customer.type === 'bigEater',
+        scaleAnim: 1.35,
+        pulse: 0
+      };
+
+      seat.customer = null;
+    }
+
+    // ============================================================================
+    // 7. 廚房備餐、出餐、收盤與銷毀互動邏輯
+    // ============================================================================
+    function clickRice() {
+      if (game.prep.hasRice) {
+        addFloatingText(450, 485, '盤上已有醋飯囉！', '#ffe082', 16);
+        sound.playWarn();
+        return;
+      }
+      game.prep.hasRice = true;
+      game.prep.topping = null;
+      game.prep.searProgress = 0;
+      game.prep.torchEnter = 0;
+      game.prep.scaleAnim = 1.3;
+      sound.playPop(440, 660, 0.08);
+      spawnParticles(450, 514, '#ffffff', 8, 65);
+    }
+
+    function clickTopping(toppingId) {
+      if (!game.prep.hasRice) {
+        addFloatingText(450, 485, '請先點擊放入「醋飯」！', '#ff9e80', 17);
+        sound.playWarn();
+        return;
+      }
+      if (game.prep.topping !== null) {
+        addFloatingText(450, 485, '已放上配料！若點錯可按「重做」', '#ffe082', 16);
+        sound.playWarn();
+        return;
+      }
+      game.prep.topping = toppingId;
+      game.prep.searProgress = 0;
+      game.prep.scaleAnim = 1.35;
+      sound.playPop(560, 860, 0.09);
+      const pColor = SUSHI_TYPES[toppingId].plateRim;
+      spawnParticles(450, 508, pColor, 12, 80);
+    }
+
+    function discardPrep() {
+      if (!game.prep.hasRice && !game.prep.topping) return;
+      sound.stopTorchSizzle();
+      game.prep.hasRice = false;
+      game.prep.topping = null;
+      game.prep.isSearing = false;
+      game.prep.searProgress = 0;
+      game.prep.torchEnter = 0;
+      sound.playTrash();
+      addFloatingText(450, 495, '已清空備餐盤', '#cfd8dc', 15);
+    }
+
+    // 將完成的壽司放入下層循環軌道
+    function sendToBelt() {
+      if (!game.prep.hasRice || !game.prep.topping) {
+        addFloatingText(450, 485, '請先完成壽司組合（醋飯＋配料）！', '#ff9e80', 17);
+        sound.playWarn();
+        return;
+      }
+      if (game.beltPlates.length >= BELT_MAX_PLATES) {
+        addFloatingText(450, 390, `循環軌道已滿(${BELT_MAX_PLATES}盤)！請先清理變質壽司`, '#ff6b6b', 17);
+        sound.playWarn();
+        return;
+      }
+
+      // 檢查起點 u=0 附近是否有太靠近的盤子，微調插入點避免重疊
+      let spawnU = 0;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const conflict = game.beltPlates.some(p => {
+          let diff = Math.abs(((p.u % 1) - spawnU + 1.5) % 1 - 0.5);
+          return diff < 0.068;
+        });
+        if (!conflict) break;
+        spawnU = (spawnU + 0.072) % 1;
+      }
+
+      game.beltPlates.push({
+        sushiId: game.prep.topping,
+        u: spawnU,
+        travelDist: 0, // 累積繞行圈數（>= 1 對評論家不算新鮮，>= 3 變黑發臭）
+        laps: 0,
+        spoiled: false,
+        scaleAnim: 1.35
+      });
+
+      sound.stopTorchSizzle();
+      sound.playPlaceBelt();
+      const pt = getBeltPoint(spawnU);
+      spawnParticles(pt.x, pt.y, '#ffd166', 10, 70);
+
+      // 清空砧板
+      game.prep.hasRice = false;
+      game.prep.topping = null;
+      game.prep.isSearing = false;
+      game.prep.searProgress = 0;
+      game.prep.torchEnter = 0;
+    }
+
+    // 將完成的壽司透過「上層特急軌道」直送指定桌號
+    function sendExpress(seatIdx) {
+      if (!game.prep.hasRice || !game.prep.topping) {
+        addFloatingText(450, 485, '請先完成壽司組合再發射特急！', '#ff9e80', 17);
+        sound.playWarn();
+        return;
+      }
+
+      const targetSeat = game.seats[seatIdx];
+      const cust = targetSeat.customer;
+
+      // 防呆檢查：該座位必須有正在點餐的顧客，且尚未吃飽離開
+      if (!cust || cust.finishingTimer) {
+        addFloatingText(targetSeat.x, 250, `${seatIdx + 1}號桌目前沒有點餐顧客！`, '#ffd166', 16);
+        sound.playWarn();
+        return;
+      }
+
+      // 計算在途中的同桌特急數量，避免超額送達或送錯品項
+      const inFlightSameSeat = game.expressTrains.filter(t => t.targetSeat === seatIdx && !t.returning).length;
+      if (cust.wantedSushi !== game.prep.topping) {
+        const wantedName = SUSHI_TYPES[cust.wantedSushi].name;
+        addFloatingText(targetSeat.x, 245, `${seatIdx + 1}號桌想吃「${wantedName}」喔！`, '#ff8a80', 17);
+        sound.playWarn();
+        return;
+      }
+      if (cust.eaten + inFlightSameSeat >= cust.needed) {
+        addFloatingText(targetSeat.x, 245, `${seatIdx + 1}號桌的份量已經足夠囉！`, '#ffe082', 16);
+        sound.playWarn();
+        return;
+      }
+
+      // 建立新幹線特急載具從左側發射口飛速衝向目標座位
+      game.expressTrains.push({
+        sushiId: game.prep.topping,
+        targetSeat: seatIdx,
+        x: 70,
+        y: 256,
+        targetX: targetSeat.x,
+        speed: 980,
+        returning: false,
+        pauseTimer: 0
+      });
+
+      sound.stopTorchSizzle();
+      sound.playExpressWhoosh();
+      spawnParticles(90, 256, '#4fc3f7', 12, 95);
+
+      // 清空砧板
+      game.prep.hasRice = false;
+      game.prep.topping = null;
+      game.prep.isSearing = false;
+      game.prep.searProgress = 0;
+      game.prep.torchEnter = 0;
+    }
+
+    // 點擊回收顧客桌上的空盤堆
+    function collectEmptyPlates(seat) {
+      if (!seat.emptyPlates) return;
+      const ep = seat.emptyPlates;
+      const basePrice = SUSHI_TYPES[ep.sushiId].price * ep.count;
+      const orderAmount = ep.isBigEaterBonus ? basePrice * 2 : basePrice;
+
+      // 累積 5 秒內收盤 Combo
+      game.combo += 1;
+      if (game.combo > game.maxCombo) {
+        game.maxCombo = game.combo;
+      }
+      game.comboTimer = COMBO_WINDOW;
+
+      const comboTip = game.combo * 2;
+      const totalEarned = orderAmount + comboTip;
+      game.money += totalEarned;
+
+      sound.playCoin(game.combo);
+      spawnParticles(seat.x, seat.y + 42, '#ffe066', 16, 110);
+
+      if (ep.isBigEaterBonus) {
+        addFloatingText(seat.x, seat.y + 15, `疊盤雙倍! +$${orderAmount}`, '#ffab40', 21);
+      } else {
+        addFloatingText(seat.x, seat.y + 20, `+$${orderAmount}`, '#69f0ae', 20);
+      }
+
+      if (game.combo >= 2) {
+        addFloatingText(seat.x, seat.y - 6, `Combo x${game.combo}! 小費+$${comboTip}`, '#ffea00', 17);
+      } else {
+        addFloatingText(seat.x, seat.y - 4, `收盤小費 +$${comboTip}`, '#fff59d', 14);
+      }
+
+      seat.emptyPlates = null;
+      seat.spawnCooldown = 1.1 + Math.random() * 1.2;
+    }
+
+    // 點擊銷毀軌道上變黑發臭的壽司（扣除 $10 清潔費）
+    function cleanSpoiledPlate(plateIndex, px, py) {
+      game.beltPlates.splice(plateIndex, 1);
+      game.money -= 10;
+      sound.playTrash();
+      spawnParticles(px, py, '#9575cd', 14, 85);
+      addFloatingText(px, py - 12, '-$10 清潔費', '#ff6b6b', 19);
+    }
+
+    // ============================================================================
+    // 8. 主更新迴圈 (Update Loop)
+    // ============================================================================
+    function updateGame(dt) {
+      if (game.scene !== 'PLAYING') return;
+
+      // 1. 營業倒數計時
+      game.timeLeft -= dt;
+      if (game.timeLeft <= 0) {
+        game.timeLeft = 0;
+        sound.stopTorchSizzle();
+        game.scene = 'RESULT';
+        return;
+      }
+
+      // 2. Combo 5秒倒數計時
+      if (game.combo > 0) {
+        game.comboTimer -= dt;
+        if (game.comboTimer <= 0) {
+          game.combo = 0;
+          game.comboTimer = 0;
+        }
+      }
+
+      // 3. 炙燒噴槍長按進度、噴槍滑入/收起動態與油花火星/煙霧生成
+      if (game.prep.isSearing) {
+        // 噴槍快速滑入定位 (0 -> 1)
+        game.prep.torchEnter = Math.min(1, game.prep.torchEnter + dt * 9.5);
+
+        if (game.prep.hasRice && game.prep.topping === 'salmon') {
+          game.prep.searProgress += dt / 1.0; // 1.0 秒蓄力完成
+
+          // 鮭魚表面受熱迸出金黃油花火星粒子 (Sparks)
+          if (Math.random() < 0.72) {
+            const sparkX = 450 + (Math.random() - 0.5) * 34;
+            const sparkY = 496 + (Math.random() - 0.5) * 8;
+            const sparkColor = Math.random() > 0.35 ? '#ffd54f' : '#ff9100';
+            game.particles.push({
+              x: sparkX,
+              y: sparkY,
+              vx: -45 - Math.random() * 65,
+              vy: -35 - Math.random() * 65,
+              radius: 1.8 + Math.random() * 2.2,
+              color: sparkColor,
+              life: 0.25 + Math.random() * 0.22,
+              maxLife: 0.48
+            });
+          }
+
+          // 隨進度飄起淡淡的白色炙燒香氣煙霧 (Smoke puffs)
+          if (Math.random() < 0.32) {
+            spawnSmokePuff(448, 492);
+          }
+
+          // 完成 1 秒炙燒瞬間：華麗閃光、彈跳放大、黑盤升級與噴槍收起
+          if (game.prep.searProgress >= 1.0) {
+            game.prep.searProgress = 0;
+            game.prep.topping = 'seared_salmon';
+            game.prep.isSearing = false;
+            game.prep.scaleAnim = 1.48;
+            game.prep.flashAlpha = 1.0;
+            sound.stopTorchSizzle();
+            sound.playSearComplete();
+
+            // 爆發金色閃耀粒子與濃郁香氣白煙
+            spawnParticles(450, 502, '#ffe082', 22, 135);
+            spawnParticles(450, 502, '#ff9100', 10, 95);
+            for (let s = 0; s < 4; s++) spawnSmokePuff(450, 490);
+            addFloatingText(450, 462, '✨ 炙燒完成! ($50) ✨', '#ffea00', 21);
+          }
+        } else {
+          game.prep.isSearing = false;
+          sound.stopTorchSizzle();
+        }
+      } else {
+        // 放開或完成後，瓦斯噴槍平滑向右上方收起退場 (1 -> 0)
+        if (game.prep.torchEnter > 0) {
+          game.prep.torchEnter = Math.max(0, game.prep.torchEnter - dt * 6.5);
+        }
+      }
+
+      // 炙燒完成閃光衰減
+      if (game.prep.flashAlpha > 0) {
+        game.prep.flashAlpha = Math.max(0, game.prep.flashAlpha - dt * 3.2);
+      }
+
+      // 備餐盤縮放回彈
+      if (game.prep.scaleAnim > 1) {
+        game.prep.scaleAnim = Math.max(1, game.prep.scaleAnim - dt * 2.8);
+      }
+
+      // 4. 座位顧客生成、耐心倒數與用餐狀態更新
+      for (const seat of game.seats) {
+        if (seat.emptyPlates) {
+          seat.emptyPlates.pulse += dt * 5.2;
+          if (seat.emptyPlates.scaleAnim > 1) {
+            seat.emptyPlates.scaleAnim = Math.max(1, seat.emptyPlates.scaleAnim - dt * 2.5);
+          }
+        } else if (!seat.customer) {
+          seat.spawnCooldown -= dt;
+          if (seat.spawnCooldown <= 0) {
+            seat.customer = createRandomCustomer(seat.index);
+          }
+        } else {
+          const cust = seat.customer;
+          if (cust.enterAnim < 1) {
+            cust.enterAnim = Math.min(1, cust.enterAnim + dt * 4.5);
+          }
+          if (cust.chewTimer > 0) {
+            cust.chewTimer = Math.max(0, cust.chewTimer - dt);
+          }
+          if (cust.criticWarnCooldown > 0) {
+            cust.criticWarnCooldown = Math.max(0, cust.criticWarnCooldown - dt);
+          }
+
+          if (cust.finishingTimer !== undefined) {
+            cust.finishingTimer -= dt;
+            if (cust.finishingTimer <= 0) {
+              completeCustomerOrder(seat, cust);
+            }
+          } else {
+            cust.patience -= dt;
+            if (cust.patience <= 0) {
+              // 耐心耗盡，顧客生氣離開並扣除星級評價
+              sound.playAngry();
+              game.stars = Math.max(1.0, +(game.stars - cust.starPenalty).toFixed(2));
+              addFloatingText(seat.x, seat.y - 24, `久候生氣離開! ★-${cust.starPenalty}`, '#ff5252', 17);
+              spawnParticles(seat.x, seat.y, '#ff5252', 12, 95);
+
+              // 若有正在飛往此座位的特急列車則直接折返
+              for (const tr of game.expressTrains) {
+                if (tr.targetSeat === seat.index && !tr.returning) {
+                  tr.returning = true;
+                }
+              }
+
+              seat.customer = null;
+              seat.spawnCooldown = 1.6 + Math.random() * 1.4;
+            }
+          }
+        }
+      }
+
+      // 5. 下層循環軌道推進、圈數計算、3圈變黑發臭與顧客取餐判定
+      const beltSpeed = 0.085;
+      game.beltOffset = (game.beltOffset + beltSpeed * dt) % 1;
+
+      for (let i = game.beltPlates.length - 1; i >= 0; i--) {
+        const plate = game.beltPlates[i];
+        plate.u = (plate.u + beltSpeed * dt) % 1;
+        plate.travelDist += beltSpeed * dt;
+        plate.laps = Math.floor(plate.travelDist);
+
+        if (plate.scaleAnim > 1) {
+          plate.scaleAnim = Math.max(1, plate.scaleAnim - dt * 2.5);
+        }
+
+        // 繞行滿 3 圈變黑發臭（乾掉）
+        if (plate.laps >= SPOIL_LAPS && !plate.spoiled) {
+          plate.spoiled = true;
+          const pt = getBeltPoint(plate.u);
+          addFloatingText(pt.x, pt.y - 18, '壽司乾掉發臭了!', '#ce93d8', 15);
+        }
+
+        // 若未變質且位於上排軌道（顧客前方），檢查是否有顧客想拿取
+        if (!plate.spoiled) {
+          const pt = getBeltPoint(plate.u);
+          if (Math.abs(pt.y - BELT_GEOM.topY) < 4) {
+            for (const seat of game.seats) {
+              const cust = seat.customer;
+              if (!cust || cust.finishingTimer !== undefined) continue;
+
+              if (Math.abs(pt.x - seat.x) < 22 && cust.wantedSushi === plate.sushiId) {
+                const inFlight = game.expressTrains.filter(
+                  t => t.targetSeat === seat.index && !t.returning
+                ).length;
+
+                if (cust.eaten + inFlight < cust.needed) {
+                  // 美食評論家只拿取繞行 < 1 圈的新鮮壽司
+                  if (cust.type === 'critic' && plate.travelDist >= 1.0) {
+                    if (cust.criticWarnCooldown <= 0) {
+                      cust.criticWarnCooldown = 2.2;
+                      sound.playWarn();
+                      addFloatingText(seat.x, seat.y + 34, '新鮮度不足! (需<1圈)', '#ff8a80', 15);
+                    }
+                  } else {
+                    feedCustomer(seat, cust, plate.sushiId);
+                    game.beltPlates.splice(i, 1);
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 6. 上層高速特急軌道推進與精準送達判定
+      for (let i = game.expressTrains.length - 1; i >= 0; i--) {
+        const tr = game.expressTrains[i];
+        if (!tr.returning) {
+          tr.x += tr.speed * dt;
+          if (Math.random() < 0.55) {
+            game.particles.push({
+              x: tr.x - 28,
+              y: tr.y + (Math.random() - 0.5) * 8,
+              vx: -120 - Math.random() * 60,
+              vy: (Math.random() - 0.5) * 20,
+              radius: 2.2,
+              color: '#81d4fa',
+              life: 0.18,
+              maxLife: 0.18
+            });
+          }
+          if (tr.x >= tr.targetX) {
+            tr.x = tr.targetX;
+            const seat = game.seats[tr.targetSeat];
+            if (
+              seat.customer &&
+              seat.customer.finishingTimer === undefined &&
+              seat.customer.eaten < seat.customer.needed
+            ) {
+              feedCustomer(seat, seat.customer, tr.sushiId);
+              addFloatingText(seat.x, tr.y - 18, '⚡特急新鮮送達!', '#4fc3f7', 15);
+            }
+            tr.returning = true;
+            tr.pauseTimer = 0.16;
+          }
+        } else {
+          if (tr.pauseTimer > 0) {
+            tr.pauseTimer -= dt;
+          } else {
+            tr.x -= tr.speed * 1.2 * dt;
+            if (tr.x < 40) {
+              game.expressTrains.splice(i, 1);
+            }
+          }
+        }
+      }
+
+      // 7. 更新粒子、香氣煙霧與飄浮文字
+      for (let i = game.particles.length - 1; i >= 0; i--) {
+        const p = game.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 180 * dt;
+        p.life -= dt;
+        if (p.life <= 0) game.particles.splice(i, 1);
+      }
+
+      for (let i = game.smokePuffs.length - 1; i >= 0; i--) {
+        const sm = game.smokePuffs[i];
+        sm.x += sm.vx * dt;
+        sm.y += sm.vy * dt;
+        sm.radius += sm.growRate * dt;
+        sm.life -= dt;
+        if (sm.life <= 0) game.smokePuffs.splice(i, 1);
+      }
+
+      for (let i = game.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = game.floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.vy *= 0.96;
+        ft.life -= dt;
+        if (ft.life <= 0) game.floatingTexts.splice(i, 1);
+      }
+    }
+
+    // ============================================================================
+    // 9. Canvas 繪圖輔助與精緻日系手繪風元件繪製
+    // ============================================================================
+    function drawRoundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    /**
+     * 繪製一盤精緻壽司（優先使用已去背壽司與白飯 2D 美術 PNG 素材，支援炙燒漸變融合與變黑發臭立繪）
+     */
+    function drawSushiPlate(x, y, options = {}) {
+      const {
+        sushiId = null,
+        hasRice = true,
+        scale = 1,
+        spoiled = false,
+        laps = 0,
+        showLapBadge = false,
+        searProgress = 0
+      } = options;
+
+      // 決定對應的去背 PNG 素材鍵值（包含純醋飯基底 `白飯.png`、4 款壽司與變黑發臭壽司）
+      const spriteKey = spoiled ? 'spoiled' : (sushiId || (hasRice ? 'rice' : null));
+      const sprite = spriteKey ? assets.sushi[spriteKey] : null;
+
+      if (sprite) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(scale, scale);
+
+        // 底部柔和接觸陰影
+        ctx.fillStyle = 'rgba(25, 12, 4, 0.26)';
+        ctx.beginPath();
+        ctx.ellipse(0, 9, 27, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 所有去背壽司盤與白飯藍盤等寬對齊（寬度 62px，盤底錨點於 y = +16，發臭煙霧自然向上延伸）
+        const targetW = 62;
+        const targetH = targetW * (sprite.height / Math.max(1, sprite.width));
+        const wobbleX = spoiled ? Math.sin(performance.now() * 0.008 + x) * 1.2 : 0;
+        ctx.drawImage(sprite, -targetW / 2 + wobbleX, 16 - targetH, targetW, targetH);
+
+        // 若為三文魚（鮭魚）正在噴槍炙燒中，隨進度平滑疊加「壽司-炙燒三文魚.png」與暖金受熱微光
+        if (!spoiled && sushiId === 'salmon' && searProgress > 0 && assets.sushi.seared_salmon) {
+          const searedSprite = assets.sushi.seared_salmon;
+          const sH = targetW * (searedSprite.height / Math.max(1, searedSprite.width));
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.95, searProgress * 0.95);
+          ctx.drawImage(searedSprite, -targetW / 2, 16 - sH, targetW, sH);
+
+          ctx.globalAlpha = 0.28 + Math.sin(performance.now() * 0.03) * 0.14;
+          ctx.fillStyle = '#ffb300';
+          ctx.beginPath();
+          ctx.ellipse(0, -6, 20 * searProgress, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 循環軌道圈數角標
+        if (showLapBadge) {
+          ctx.fillStyle = spoiled ? '#b71c1c' : (laps === 0 ? '#2e7d32' : (laps === 1 ? '#f57f17' : '#d84315'));
+          ctx.beginPath();
+          ctx.arc(22, -13, 9.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spoiled ? '臭' : `${laps}圈`, 22, -12.5);
+        }
+
+        ctx.restore();
+        return;
+      }
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+
+      // 決定盤子色系（純醋飯備餐盤採用與圖3一致的手繪粗線白瓷盤風格）
+      let pColor = '#e8dfd5';
+      let pRim = '#fffdf9';
+      let pDark = '#4a3525';
+      if (sushiId && SUSHI_TYPES[sushiId]) {
+        pColor = SUSHI_TYPES[sushiId].plateColor;
+        pRim = SUSHI_TYPES[sushiId].plateRim;
+        pDark = SUSHI_TYPES[sushiId].plateDark;
+      }
+      if (spoiled) {
+        pColor = '#4a3b52';
+        pRim = '#7b6885';
+        pDark = '#281e2e';
+      }
+
+      // 盤底陰影
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(0, 7, 27, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 外盤身
+      ctx.fillStyle = pDark;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 26, 12.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = pColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 26, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = sushiId ? pRim : '#4a3525';
+      ctx.stroke();
+
+      // 內盤凹槽
+      ctx.fillStyle = '#fdf8f2';
+      if (sushiId === 'seared_salmon' && !spoiled) ctx.fillStyle = '#3e434a';
+      if (spoiled) ctx.fillStyle = '#352b3b';
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 18, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 醋飯繪製（手繪粗描邊蓬鬆飯糰感）
+      if (hasRice || sushiId) {
+        ctx.fillStyle = spoiled ? '#5c5366' : '#fffdf9';
+        ctx.strokeStyle = spoiled ? '#342c3b' : '#5c4033';
+        ctx.lineWidth = 2;
+        drawRoundRect(-14, -12, 28, 14, 7);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 四種壽司配料細緻紋理繪製
+      if (sushiId) {
+        if (spoiled) {
+          // 變黑發臭外觀與紫色臭氣
+          ctx.fillStyle = '#2d2436';
+          drawRoundRect(-16, -16, 32, 11, 5);
+          ctx.fill();
+
+          const t = performance.now() * 0.004;
+          ctx.strokeStyle = 'rgba(155, 89, 182, 0.85)';
+          ctx.lineWidth = 2;
+          for (let s = -1; s <= 1; s++) {
+            ctx.beginPath();
+            const sx = s * 9;
+            ctx.moveTo(sx, -18);
+            ctx.quadraticCurveTo(sx + Math.sin(t + s) * 5, -25, sx - Math.sin(t + s) * 4, -32);
+            ctx.stroke();
+          }
+        } else if (sushiId === 'tamago') {
+          // 玉子燒（金黃厚蛋燒 + 海苔帶）
+          ctx.fillStyle = '#ffd54f';
+          ctx.strokeStyle = '#e69b00';
+          ctx.lineWidth = 1.5;
+          drawRoundRect(-16, -17, 32, 11, 4);
+          ctx.fill();
+          ctx.stroke();
+          // 高光層次
+          ctx.fillStyle = '#ffecb3';
+          drawRoundRect(-13, -15, 26, 4, 2);
+          ctx.fill();
+          // 中央海苔束帶
+          ctx.fillStyle = '#1f2e21';
+          ctx.fillRect(-4, -17.5, 8, 15.5);
+        } else if (sushiId === 'tuna') {
+          // 鮪魚（赤身深紅肉片 + 細緻筋紋）
+          ctx.fillStyle = '#d62828';
+          ctx.strokeStyle = '#9b111e';
+          ctx.lineWidth = 1.5;
+          drawRoundRect(-17, -16, 34, 11, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255, 185, 185, 0.55)';
+          ctx.lineWidth = 1.3;
+          for (let k = -10; k <= 8; k += 7) {
+            ctx.beginPath();
+            ctx.moveTo(k, -15);
+            ctx.lineTo(k + 5, -6);
+            ctx.stroke();
+          }
+        } else if (sushiId === 'salmon') {
+          // 鮭魚（鮮橘魚片 + 白色油花條紋；若 searProgress > 0 呈現漸進炙烤焦紋與暖橘金光澤）
+          ctx.fillStyle = '#ff7838';
+          ctx.strokeStyle = '#d9531e';
+          ctx.lineWidth = 1.5;
+          drawRoundRect(-17, -16, 34, 11, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffe5d4';
+          ctx.lineWidth = 2;
+          for (let k = -11; k <= 9; k += 6.5) {
+            ctx.beginPath();
+            ctx.moveTo(k, -15);
+            ctx.lineTo(k + 5, -6);
+            ctx.stroke();
+          }
+
+          // 炙燒受熱漸變效果（隨長按進度 0% -> 100% 逐漸浮現焦香光澤、炙烤網紋與美乃滋雛形）
+          if (searProgress > 0) {
+            ctx.save();
+            // 暖橘金色受熱表面微光層
+            ctx.globalAlpha = Math.min(0.88, searProgress * 0.95);
+            ctx.fillStyle = '#e05a1e';
+            drawRoundRect(-17, -16, 34, 11, 5);
+            ctx.fill();
+
+            // 隨進度逐條浮現的深褐焦香炙燒紋路
+            ctx.strokeStyle = '#4a200a';
+            ctx.lineWidth = 2;
+            const visibleMarks = Math.ceil(searProgress * 4);
+            for (let m = 0; m < visibleMarks; m++) {
+              const kx = -10 + m * 6;
+              ctx.beginPath();
+              ctx.moveTo(kx - 2, -15);
+              ctx.lineTo(kx + 3, -7);
+              ctx.stroke();
+            }
+
+            // 炙燒受熱高溫亮邊高光
+            ctx.globalAlpha = 0.35 + Math.sin(performance.now() * 0.03) * 0.2;
+            ctx.fillStyle = '#ffd54f';
+            ctx.beginPath();
+            ctx.ellipse(2, -13, 14 * searProgress, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        } else if (sushiId === 'seared_salmon') {
+          // 炙燒鮭魚（焦香橘褐漸層 + 炙烤網紋 + 美乃滋淋醬與蔥花）
+          ctx.fillStyle = '#eb6b34';
+          ctx.strokeStyle = '#873614';
+          ctx.lineWidth = 1.5;
+          drawRoundRect(-17, -16, 34, 11, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          // 炙燒焦斑紋
+          ctx.strokeStyle = '#4a200a';
+          ctx.lineWidth = 2;
+          for (let k = -10; k <= 10; k += 6) {
+            ctx.beginPath();
+            ctx.moveTo(k - 2, -15);
+            ctx.lineTo(k + 3, -7);
+            ctx.stroke();
+          }
+
+          // 美乃滋波浪線
+          ctx.strokeStyle = '#fff9db';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-12, -11);
+          ctx.quadraticCurveTo(-6, -16, 0, -11);
+          ctx.quadraticCurveTo(6, -6, 12, -11);
+          ctx.stroke();
+
+          // 蔥花點綴
+          ctx.fillStyle = '#4caf50';
+          ctx.beginPath();
+          ctx.arc(-2, -12, 2, 0, Math.PI * 2);
+          ctx.arc(3, -10, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 顯示循環軌道圈數角標
+      if (showLapBadge) {
+        ctx.fillStyle = spoiled ? '#b71c1c' : (laps === 0 ? '#2e7d32' : (laps === 1 ? '#f57f17' : '#d84315'));
+        ctx.beginPath();
+        ctx.arc(20, -12, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(spoiled ? '臭' : `${laps}圈`, 20, -11.5);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * 繪製桌上待回收的空盤堆（支援大胃王 3 盤高疊與發光點擊提示）
+     */
+    function drawEmptyPlateStack(x, y, emptyPlates) {
+      const { sushiId, count, isBigEaterBonus, scaleAnim, pulse } = emptyPlates;
+      const spec = SUSHI_TYPES[sushiId];
+      const hoverBoost = 1 + Math.sin(pulse) * 0.05;
+
+      ctx.save();
+      ctx.translate(x, y + 36);
+      ctx.scale(scaleAnim * hoverBoost, scaleAnim * hoverBoost);
+
+      // 金色點擊光暈
+      ctx.fillStyle = 'rgba(255, 224, 102, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(0, -4 * count, 36, 20 + count * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < count; i++) {
+        const py = -i * 8;
+        ctx.fillStyle = spec.plateDark;
+        ctx.beginPath();
+        ctx.ellipse(0, py + 3, 25, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = spec.plateColor;
+        ctx.beginPath();
+        ctx.ellipse(0, py, 25, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = spec.plateRim;
+        ctx.stroke();
+
+        ctx.fillStyle = '#f5efe6';
+        ctx.beginPath();
+        ctx.ellipse(0, py, 15, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 回收金額標籤膠囊
+      const rawAmount = spec.price * count * (isBigEaterBonus ? 2 : 1);
+      const badgeY = -count * 8 - 20;
+      ctx.fillStyle = isBigEaterBonus ? '#ff6f00' : '#2e7d32';
+      drawRoundRect(-42, badgeY - 12, 84, 22, 11);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff8e1';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isBigEaterBonus ? `點擊雙倍 $${rawAmount}` : `點擊收盤 $${rawAmount}`, 0, badgeY - 1);
+
+      ctx.restore();
+    }
+
+    /**
+     * 在工作檯壽司右上方繪製「Q版手繪風廚用瓦斯噴槍 + 雙層動態搖曳噴射火焰 + 圓弧蓄力環」
+     */
+    function drawKitchenBlowtorch(sushiX, sushiY, enterRatio, isFiring, searProgress) {
+      if (enterRatio <= 0.01) return;
+
+      const now = performance.now();
+      // 滑入與收起位移插值（從右側平滑移入對準鮭魚右上方）
+      const ease = 1 - Math.pow(1 - enterRatio, 3);
+      const slideOffsetX = (1 - ease) * 68;
+      const slideOffsetY = (1 - ease) * -22;
+
+      // 噴火期間高頻微幅後座力震動，提升噴射力量感
+      const recoilX = isFiring ? (Math.random() - 0.5) * 2.8 : 0;
+      const recoilY = isFiring ? (Math.random() - 0.5) * 2.4 : 0;
+
+      // 噴槍基準點設定於壽司右上方，朝左下傾斜對準鮭魚表面
+      const pivotX = sushiX + 66 + slideOffsetX + recoilX;
+      const pivotY = sushiY - 20 + slideOffsetY + recoilY;
+
+      ctx.save();
+      ctx.translate(pivotX, pivotY);
+      // 旋轉使噴嘴朝左下精準對準鮭魚壽司表面 (約 -24 度角)
+      ctx.rotate(-0.42);
+
+      // ==========================================
+      // 1. 多層次動態噴射火焰（由噴嘴 x=-36 往左噴向鮭魚表面）
+      // ==========================================
+      if (isFiring) {
+        const flicker1 = Math.sin(now * 0.055) * 6 + (Math.random() - 0.5) * 7;
+        const flicker2 = Math.cos(now * 0.075) * 3.5;
+        const outerLen = 56 + flicker1;
+        const outerHalfW = 11.5 + Math.sin(now * 0.06) * 2.5;
+
+        ctx.save();
+        // 外層環境暖橘光暈
+        const glowGrad = ctx.createRadialGradient(-52, 0, 4, -52, 0, 46);
+        glowGrad.addColorStop(0, 'rgba(255, 152, 0, 0.52)');
+        glowGrad.addColorStop(1, 'rgba(255, 87, 34, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.beginPath();
+        ctx.arc(-52, 0, 46, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 外層跳動橘金色火舌 (Orange -> Gold)
+        const outerGrad = ctx.createLinearGradient(-32, 0, -32 - outerLen, 0);
+        outerGrad.addColorStop(0, 'rgba(255, 193, 7, 0.95)');
+        outerGrad.addColorStop(0.55, 'rgba(255, 111, 0, 0.92)');
+        outerGrad.addColorStop(1, 'rgba(230, 81, 0, 0.15)');
+
+        ctx.fillStyle = outerGrad;
+        ctx.beginPath();
+        ctx.moveTo(-31, -5.5);
+        ctx.quadraticCurveTo(-31 - outerLen * 0.48, -outerHalfW + flicker2 * 0.4, -31 - outerLen, flicker2);
+        ctx.quadraticCurveTo(-31 - outerLen * 0.48, outerHalfW + flicker2 * 0.4, -31, 5.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // 中層亮青藍色高溫火焰錐 (Cyan)
+        const midLen = 36 + flicker1 * 0.55;
+        const midGrad = ctx.createLinearGradient(-31, 0, -31 - midLen, 0);
+        midGrad.addColorStop(0, '#00e5ff');
+        midGrad.addColorStop(0.7, '#40c4ff');
+        midGrad.addColorStop(1, 'rgba(255, 235, 59, 0.2)');
+        ctx.fillStyle = midGrad;
+        ctx.beginPath();
+        ctx.moveTo(-31, -4);
+        ctx.quadraticCurveTo(-31 - midLen * 0.5, -6.5, -31 - midLen, flicker2 * 0.4);
+        ctx.quadraticCurveTo(-31 - midLen * 0.5, 6.5, -31, 4);
+        ctx.closePath();
+        ctx.fill();
+
+        // 內層超高溫純白亮藍核心火束 (White Core)
+        const coreLen = 20 + Math.random() * 5;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(-31, -2.3);
+        ctx.lineTo(-31 - coreLen, 0);
+        ctx.lineTo(-31, 2.3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // ==========================================
+      // 2. Q 版手繪風廚用瓦斯噴槍本體繪製
+      // ==========================================
+      // (a) 下方傾斜紅色瓦斯氣瓶罐身 (Canister)
+      ctx.save();
+      ctx.translate(16, 12);
+      ctx.rotate(0.32);
+
+      // 氣瓶陰影
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      drawRoundRect(-12, 2, 28, 46, 7);
+      ctx.fill();
+
+      // 紅色金屬瓦斯罐本體
+      const canGrad = ctx.createLinearGradient(-14, 0, 14, 0);
+      canGrad.addColorStop(0, '#b71c1c');
+      canGrad.addColorStop(0.38, '#ef5350');
+      canGrad.addColorStop(1, '#c62828');
+      ctx.fillStyle = canGrad;
+      ctx.strokeStyle = '#3e1b14';
+      ctx.lineWidth = 2.2;
+      drawRoundRect(-14, 0, 28, 45, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // 氣瓶米黃色日系標籤貼紙與火焰小標誌
+      ctx.fillStyle = '#fff8e1';
+      ctx.fillRect(-12.5, 13, 25, 17);
+      ctx.fillStyle = '#ff6f00';
+      ctx.beginPath();
+      ctx.arc(0, 21.5, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 氣瓶頂部銀色金屬環頸
+      ctx.fillStyle = '#cfd8dc';
+      ctx.strokeStyle = '#37474f';
+      ctx.lineWidth = 1.8;
+      drawRoundRect(-10, -5, 20, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // (b) 銀銅色噴火槍管與散熱孔 (Nozzle Barrel)
+      const barrelGrad = ctx.createLinearGradient(0, -7, 0, 7);
+      barrelGrad.addColorStop(0, '#eceff1');
+      barrelGrad.addColorStop(0.5, '#90a4ae');
+      barrelGrad.addColorStop(1, '#546e7a');
+      ctx.fillStyle = barrelGrad;
+      ctx.strokeStyle = '#263238';
+      ctx.lineWidth = 2;
+      drawRoundRect(-30, -5.5, 28, 11, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // 前端黃銅耐高溫噴嘴頭 + 散熱氣孔點
+      ctx.fillStyle = isFiring ? '#ffb74d' : '#d4a359';
+      ctx.strokeStyle = '#3e2723';
+      ctx.lineWidth = 2;
+      drawRoundRect(-35, -6.5, 9, 13, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#37474f';
+      ctx.beginPath();
+      ctx.arc(-20, -1.8, 1.4, 0, Math.PI * 2);
+      ctx.arc(-15, -1.8, 1.4, 0, Math.PI * 2);
+      ctx.arc(-20, 2.0, 1.4, 0, Math.PI * 2);
+      ctx.arc(-15, 2.0, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // (c) 噴槍黑色防滑轉接座與橘色火力調節旋鈕
+      ctx.fillStyle = '#37474f';
+      ctx.strokeStyle = '#1c262b';
+      ctx.lineWidth = 2.2;
+      drawRoundRect(-6, -9, 30, 19, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // 紅色點火扳機按鈕
+      ctx.fillStyle = '#ff5252';
+      drawRoundRect(-6, 6, 8, 6, 2);
+      ctx.fill();
+
+      // 後方橘色瓦斯火力調節旋鈕 (Knob)
+      ctx.fillStyle = '#ff9800';
+      ctx.strokeStyle = '#4e2c0f';
+      ctx.lineWidth = 2;
+      drawRoundRect(22, -6, 8, 12, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+
+      // ==========================================
+      // 3. 壽司正上方的清晰圓弧炙燒進度環（0% -> 100%）
+      // ==========================================
+      if (isFiring && searProgress > 0) {
+        const ringX = sushiX;
+        const ringY = sushiY - 40;
+        const ringR = 16;
+
+        ctx.save();
+        // 半透明深色襯底圓盤
+        ctx.fillStyle = 'rgba(35, 20, 10, 0.72)';
+        ctx.beginPath();
+        ctx.arc(ringX, ringY, ringR + 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 底軌圓環
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(ringX, ringY, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 動態暖金橘進度圓弧
+        ctx.strokeStyle = searProgress > 0.75 ? '#ffea00' : '#ff9100';
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(ringX, ringY, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * searProgress);
+        ctx.stroke();
+
+        // 中央百分比文字
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${Math.min(100, Math.floor(searProgress * 100))}%`, ringX, ringY + 0.5);
+        ctx.restore();
+      }
+    }
+
+    // ============================================================================
+    // 10. 場景與介面繪製函式（頂部狀態列、顧客席、雙層軌道、廚房工作檯、開始/結算畫面）
+    // ============================================================================
+
+    /**
+     * 繪製單顆五角星圖示
+     */
+    function drawStarShape(cx, cy, outerR, innerR, fillStyle, strokeStyle) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+        const sx = cx + Math.cos(angle) * r;
+        const sy = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+      if (strokeStyle) {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /**
+     * 繪製頂部營業資訊列（營業額、Combo、星級評價、剩餘時間、靜音按鈕）
+     */
+    function drawHUD() {
+      const hudGrad = ctx.createLinearGradient(0, 0, 0, 50);
+      hudGrad.addColorStop(0, 'rgba(58, 32, 16, 0.94)');
+      hudGrad.addColorStop(1, 'rgba(38, 20, 9, 0.94)');
+      ctx.fillStyle = hudGrad;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, 50);
+
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 50);
+      ctx.lineTo(LOGICAL_WIDTH, 50);
+      ctx.stroke();
+
+      // 左側店名木牌
+      ctx.fillStyle = '#c62828';
+      drawRoundRect(12, 8, 134, 34, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff8e1';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🍣 極速迴轉壽司', 79, 25);
+
+      // 1. 營業額 ($)
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      drawRoundRect(154, 7, 152, 36, 9);
+      ctx.fill();
+      ctx.fillStyle = '#ffecb3';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('營業額', 165, 25);
+      ctx.fillStyle = game.money < 0 ? '#ff6b6b' : '#69f0ae';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`$${game.money}`, 296, 26);
+
+      // 2. 連擊數 (Combo + 5秒倒數條)
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      drawRoundRect(314, 7, 144, 36, 9);
+      ctx.fill();
+      ctx.fillStyle = game.combo >= 2 ? '#ffea00' : '#cfd8dc';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Combo x${game.combo}`, 386, 21);
+
+      // Combo 剩餘時間進度條
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      drawRoundRect(328, 33, 116, 6, 3);
+      ctx.fill();
+      if (game.combo > 0 && game.comboTimer > 0) {
+        const cRatio = Math.max(0, game.comboTimer / COMBO_WINDOW);
+        ctx.fillStyle = '#ffca28';
+        drawRoundRect(328, 33, 116 * cRatio, 6, 3);
+        ctx.fill();
+      }
+
+      // 3. 店鋪星級 (1～5星)
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      drawRoundRect(466, 7, 180, 36, 9);
+      ctx.fill();
+      for (let s = 1; s <= 5; s++) {
+        const active = game.stars >= s - 0.25;
+        const half = !active && game.stars >= s - 0.75;
+        const color = active ? '#ffd54f' : (half ? '#ffb74d' : '#5d4037');
+        drawStarShape(485 + (s - 1) * 22, 25, 8.5, 4, color, '#fff3e0');
+      }
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${game.stars.toFixed(1)}`, 636, 26);
+
+      // 4. 剩餘營業時間 (倒數 90 秒)
+      const isUrgent = game.timeLeft <= 15;
+      ctx.fillStyle = isUrgent ? 'rgba(183, 28, 28, 0.78)' : 'rgba(0,0,0,0.35)';
+      drawRoundRect(654, 7, 184, 36, 9);
+      ctx.fill();
+      ctx.fillStyle = '#ffecb3';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('剩餘時間', 666, 25);
+      ctx.fillStyle = isUrgent ? '#ffeb3b' : '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${Math.ceil(game.timeLeft)}s`, 826, 26);
+
+      // 5. 靜音切換按鈕
+      const mBtn = UI_BUTTONS.mute;
+      ctx.fillStyle = sound.muted ? '#546e7a' : '#6d4c41';
+      drawRoundRect(mBtn.x, mBtn.y, mBtn.w, mBtn.h, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#d7ccc8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '17px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sound.muted ? '🔇' : '🔊', mBtn.x + mBtn.w / 2, mBtn.y + mBtn.h / 2 + 1);
+    }
+
+    /**
+     * 繪製單一座位顧客（優先使用已去背食客 PNG `顧客角色1/2/3.png`，支援咀嚼彈跳、呼吸動態与去背壽司點餐氣泡）
+     */
+    function drawCustomer(seat, cust) {
+      const bounceScale = 0.3 + 0.7 * cust.enterAnim;
+      const idleBob = Math.sin(performance.now() * 0.004 + seat.index * 1.4) * 1.6;
+      const chewOffset = cust.chewTimer > 0 ? Math.abs(Math.sin(performance.now() * 0.028)) * -5 : idleBob;
+      const isBig = cust.type === 'bigEater';
+      const isCritic = cust.type === 'critic';
+      const pRatio = Math.max(0, cust.patience / cust.maxPatience);
+      const portrait = assets.customers[cust.type];
+
+      if (portrait) {
+        // 繪製已去背食客立繪 PNG，底部精準對齊木吧台後方 (y = 200)
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(seat.x - 88, 48, 176, 150);
+        ctx.clip();
+
+        const angryShake = pRatio < 0.28 ? Math.sin(performance.now() * 0.045) * 2.2 : 0;
+        const targetH = isBig ? 104 : 98;
+        const targetW = targetH * (portrait.width / Math.max(1, portrait.height));
+
+        ctx.translate(seat.x + angryShake, 200 + chewOffset);
+        ctx.scale(bounceScale, bounceScale * (cust.chewTimer > 0 ? 1.04 : 1));
+        ctx.drawImage(portrait, -targetW / 2, -targetH, targetW, targetH);
+
+        // 耐心低於 28% 時顯示手繪生氣青筋符號 💢
+        if (pRatio < 0.28) {
+          ctx.font = 'bold 20px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('💢', targetW * 0.34, -targetH + 22);
+        }
+        ctx.restore();
+      } else {
+        // 預設向量繪圖備援角色
+        ctx.save();
+        ctx.translate(seat.x, seat.y + chewOffset);
+        ctx.scale(bounceScale, bounceScale);
+
+        const bodyW = isBig ? 76 : 54;
+        ctx.fillStyle = isCritic ? '#37474f' : cust.shirtColor;
+        ctx.strokeStyle = '#3e2723';
+        ctx.lineWidth = 2.2;
+        drawRoundRect(-bodyW / 2, 6, bodyW, 38, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        if (isCritic) {
+          ctx.fillStyle = '#d32f2f';
+          ctx.beginPath();
+          ctx.moveTo(0, 14); ctx.lineTo(-7, 10); ctx.lineTo(-7, 18); ctx.closePath();
+          ctx.moveTo(0, 14); ctx.lineTo(7, 10); ctx.lineTo(7, 18); ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fff8e1';
+          ctx.strokeStyle = '#5d4037';
+          ctx.lineWidth = 1.8;
+          drawRoundRect(16, 12, 18, 22, 3);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        const headR = isBig ? 26 : 21;
+        ctx.fillStyle = '#ffe0bd';
+        ctx.strokeStyle = '#4e342e';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, -10, headR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = cust.hairColor;
+        ctx.beginPath();
+        ctx.arc(0, -13, headR, Math.PI * 1.08, Math.PI * 1.92);
+        ctx.quadraticCurveTo(0, -18, -headR * 0.95, -16);
+        ctx.fill();
+
+        if (isBig) {
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#4e342e';
+          ctx.lineWidth = 1.5;
+          drawRoundRect(-headR + 1, -24, headR * 2 - 2, 7, 3);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        if (isCritic) {
+          ctx.strokeStyle = '#ffb300';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(-8, -9, 6, 0, Math.PI * 2);
+          ctx.moveTo(-2, -9); ctx.lineTo(2, -9);
+          ctx.arc(8, -9, 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = '#3e2723';
+        ctx.fillStyle = '#3e2723';
+        ctx.lineWidth = 2;
+        if (cust.chewTimer > 0) {
+          ctx.beginPath(); ctx.arc(-8, -10, 4, Math.PI, 0); ctx.stroke();
+          ctx.beginPath(); ctx.arc(8, -10, 4, Math.PI, 0); ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(-8, -9, 2.5, 0, Math.PI * 2);
+          ctx.arc(8, -9, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.beginPath();
+        ctx.arc(0, -3, 3.5, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // ==================================================
+      // 頭頂點餐氣泡框（置頂於 y = 51..97，完整露出下方去背角色立繪臉部）
+      // ==================================================
+      const bx = seat.x - 68;
+      const by = 51;
+      const bw = 136;
+      const bh = 46;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 253, 247, 0.96)';
+      ctx.strokeStyle = isCritic ? '#ffb300' : (isBig ? '#fb8c00' : '#6d4c41');
+      ctx.lineWidth = 2.4;
+      drawRoundRect(bx, by, bw, bh, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      // 氣泡下方小三角尖角
+      ctx.beginPath();
+      ctx.moveTo(seat.x - 6, by + bh);
+      ctx.lineTo(seat.x + 6, by + bh);
+      ctx.lineTo(seat.x, by + bh + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 迷你需求壽司圖示（自動套用圖3壽司立繪）
+      drawSushiPlate(bx + 31, by + 23, {
+        sushiId: cust.wantedSushi,
+        hasRice: true,
+        scale: 0.74
+      });
+
+      // 右側壽司名稱與特殊需求提示
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#3e2723';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.fillText(SUSHI_TYPES[cust.wantedSushi].name, bx + 59, by + 13);
+
+      if (isBig) {
+        ctx.fillStyle = '#e65100';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`進度 ${cust.eaten}/${cust.needed} (雙倍)`, bx + 59, by + 28);
+      } else if (isCritic) {
+        ctx.fillStyle = '#ad1457';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('評論家 (<1圈鮮)', bx + 59, by + 28);
+      } else {
+        ctx.fillStyle = '#6d4c41';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(`$${SUSHI_TYPES[cust.wantedSushi].price} / 1盤`, bx + 59, by + 28);
+      }
+
+      // 底部耐心值進度條（綠 -> 黃 -> 紅）
+      const barX = bx + 10;
+      const barY = by + 38;
+      const barW = bw - 20;
+      const barH = 6;
+
+      ctx.fillStyle = '#e0d6cc';
+      drawRoundRect(barX, barY, barW, barH, 3);
+      ctx.fill();
+
+      let barColor = '#43a047';
+      if (pRatio <= 0.28) barColor = '#e53935';
+      else if (pRatio <= 0.58) barColor = '#ffb300';
+
+      ctx.fillStyle = barColor;
+      drawRoundRect(barX, barY, Math.max(4, barW * pRatio), barH, 3);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /**
+     * 繪製店鋪場景背景（優先整合圖1《遊戲主場景背景.jpg》暖光燈籠與木質店內空間）與 1～4 號顧客吧台區
+     */
+    function drawBackgroundAndSeats() {
+      if (assets.loadedFlags.bg && assets.bg) {
+        const bgImg = assets.bg;
+        const bw = bgImg.naturalWidth || bgImg.width;
+        const bh = bgImg.naturalHeight || bgImg.height;
+
+        // 1. 鋪設完整餐廳木質地板、左右兩側燈籠與木椅環繞背景
+        ctx.drawImage(bgImg, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+        // 2. 將圖1上段「木牆 + 暖光『お寿司』燈籠 + 後排木椅」精準延伸至顧客席背景，避免背景靜態軌道干擾角色視覺
+        ctx.save();
+        drawRoundRect(82, 48, 736, 154, 12);
+        ctx.clip();
+        ctx.drawImage(bgImg, bw * 0.08, 0, bw * 0.84, bh * 0.192, 82, 48, 736, 154);
+        // 柔和暖光暈染讓顧客立繪更突出
+        ctx.fillStyle = 'rgba(42, 22, 10, 0.12)';
+        ctx.fillRect(82, 48, 736, 154);
+        ctx.restore();
+      } else {
+        // 預設向量和風牆面備援
+        const wallGrad = ctx.createLinearGradient(0, 50, 0, 236);
+        wallGrad.addColorStop(0, '#f6e7d2');
+        wallGrad.addColorStop(1, '#ead2b5');
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 50, LOGICAL_WIDTH, 186);
+
+        ctx.strokeStyle = 'rgba(141, 110, 99, 0.16)';
+        ctx.lineWidth = 2;
+        for (let x = 45; x < LOGICAL_WIDTH; x += 60) {
+          ctx.beginPath();
+          ctx.moveTo(x, 50);
+          ctx.lineTo(x, 198);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i < 9; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#283593' : '#303f9f';
+          drawRoundRect(6 + i * 99, 50, 93, 18, 5);
+          ctx.fill();
+        }
+      }
+
+      // 繪製 4 個座位的木椅靠背與入座食客立繪
+      for (const seat of game.seats) {
+        if (!assets.loadedFlags.bg) {
+          ctx.fillStyle = '#8d6e63';
+          ctx.strokeStyle = '#4e342e';
+          ctx.lineWidth = 2;
+          drawRoundRect(seat.x - 36, 174, 72, 24, 8);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        if (seat.customer) {
+          drawCustomer(seat, seat.customer);
+        }
+      }
+
+      // 前方日式蜜糖木色顧客用餐吧台桌面（與圖1吧台木色系及手繪粗黑線一致）
+      const counterGrad = ctx.createLinearGradient(0, 196, 0, 233);
+      counterGrad.addColorStop(0, '#e5ad68');
+      counterGrad.addColorStop(1, '#c68943');
+      ctx.fillStyle = counterGrad;
+      drawRoundRect(76, 196, 748, 37, 8);
+      ctx.fill();
+
+      ctx.strokeStyle = '#4a2610';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      // 吧台桌面上精緻醬油瓶與熱茶杯小裝飾（呼應圖1細節）
+      [266, 450, 634].forEach(dx => {
+        // 綠茶杯
+        ctx.fillStyle = '#8fa882';
+        ctx.strokeStyle = '#3e2723';
+        ctx.lineWidth = 1.5;
+        drawRoundRect(dx - 13, 205, 10, 14, 3);
+        ctx.fill();
+        ctx.stroke();
+        // 醬油瓶
+        ctx.fillStyle = '#4e2718';
+        drawRoundRect(dx + 2, 206, 9, 13, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#d84315';
+        ctx.fillRect(dx + 3, 203, 7, 4);
+      });
+
+      // 桌號木牌 (1號桌 ~ 4號桌) 與桌上待回收空盤堆
+      for (const seat of game.seats) {
+        ctx.fillStyle = '#4e2c14';
+        ctx.strokeStyle = '#f5cfa0';
+        ctx.lineWidth = 1.4;
+        drawRoundRect(seat.x - 28, 204, 56, 20, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffe0b2';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${seat.index + 1}號桌`, seat.x, 214);
+
+        if (seat.emptyPlates) {
+          drawEmptyPlateStack(seat.x, seat.y, seat.emptyPlates);
+        }
+      }
+    }
+
+    /**
+     * 繪製中間雙層軌道區（左右保留圖1餐廳木椅與燈籠透視，中島嵌入圖1內場木質廚房細節）
+     */
+    function drawDualTracks() {
+      if (assets.loadedFlags.bg && assets.bg) {
+        // 以手繪風木質檯面承托雙層軌道，保留左右兩側 x < 76 與 x > 824 的圖1餐廳側邊木椅與燈籠
+        const apronGrad = ctx.createLinearGradient(0, 232, 0, 432);
+        apronGrad.addColorStop(0, 'rgba(218, 166, 104, 0.96)');
+        apronGrad.addColorStop(1, 'rgba(186, 132, 74, 0.96)');
+        ctx.fillStyle = apronGrad;
+        drawRoundRect(76, 232, 748, 200, 12);
+        ctx.fill();
+        ctx.strokeStyle = '#4a2610';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#d9bea0';
+        ctx.fillRect(0, 232, LOGICAL_WIDTH, 202);
+      }
+
+      // ==================================================
+      // A. 上層高速特急軌道 (y = 256)
+      // ==================================================
+      ctx.fillStyle = '#455a64';
+      ctx.strokeStyle = '#263238';
+      ctx.lineWidth = 2;
+      drawRoundRect(86, 241, 728, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // 科技藍光導軌條
+      ctx.strokeStyle = '#29b6f6';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(98, 256);
+      ctx.lineTo(804, 256);
+      ctx.stroke();
+
+      // 各桌停靠定位點標記
+      for (const seat of game.seats) {
+        ctx.fillStyle = '#81d4fa';
+        ctx.beginPath();
+        ctx.arc(seat.x, 256, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 左側特急發射艙口
+      ctx.fillStyle = '#1e88e5';
+      ctx.strokeStyle = '#e3f2fd';
+      ctx.lineWidth = 2;
+      drawRoundRect(82, 237, 68, 38, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚡特急口', 116, 256);
+
+      // 繪製飛行中的新幹線特急載具與上方壽司盤
+      for (const tr of game.expressTrains) {
+        ctx.save();
+        ctx.translate(tr.x, tr.y);
+
+        // 新幹線流線車體
+        ctx.fillStyle = '#eceff1';
+        ctx.strokeStyle = '#1565c0';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-34, 10);
+        ctx.lineTo(24, 10);
+        ctx.quadraticCurveTo(40, 10, 44, 3);
+        ctx.quadraticCurveTo(36, -6, 18, -6);
+        ctx.lineTo(-34, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // 藍色車身飾條
+        ctx.fillStyle = '#1e88e5';
+        ctx.fillRect(-32, 2, 64, 4);
+
+        // 若正在送餐途中，車頂載著該盤壽司
+        if (!tr.returning) {
+          drawSushiPlate(-2, -12, {
+            sushiId: tr.sushiId,
+            hasRice: true,
+            scale: 0.85
+          });
+        }
+        ctx.restore();
+      }
+
+      // ==================================================
+      // B. 下層普通循環軌道（橢圓形順時針閉環輸送帶，銀灰金屬質感呼應圖1輸送帶）
+      // ==================================================
+      const cy = (BELT_GEOM.topY + BELT_GEOM.bottomY) / 2;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(BELT_GEOM.leftX, cy, BELT_GEOM.radius, Math.PI / 2, (Math.PI * 3) / 2);
+      ctx.arc(BELT_GEOM.rightX, cy, BELT_GEOM.radius, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+
+      // 外層深木護欄框
+      ctx.lineWidth = 44;
+      ctx.strokeStyle = '#5c3818';
+      ctx.stroke();
+
+      // 內層不鏽鋼銀灰輸送履帶（與圖1迴轉帶色調一致）
+      ctx.lineWidth = 34;
+      ctx.strokeStyle = '#8b9298';
+      ctx.stroke();
+
+      // 中央內場島區（若圖1已載入，嵌入圖1中央廚房砧板與醋飯木桶細節）
+      ctx.fillStyle = '#d9a468';
+      ctx.fill();
+      if (assets.loadedFlags.bg && assets.bg) {
+        ctx.save();
+        ctx.clip();
+        const bgImg = assets.bg;
+        const bw = bgImg.naturalWidth || bgImg.width;
+        const bh = bgImg.naturalHeight || bgImg.height;
+        ctx.drawImage(
+          bgImg,
+          bw * 0.26,
+          bh * 0.27,
+          bw * 0.48,
+          bh * 0.24,
+          BELT_GEOM.leftX - 20,
+          BELT_GEOM.topY + 14,
+          BELT_GEOM.straightLen + 40,
+          BELT_GEOM.bottomY - BELT_GEOM.topY - 28
+        );
+        ctx.fillStyle = 'rgba(46, 25, 10, 0.52)';
+        ctx.fillRect(BELT_GEOM.leftX - 30, BELT_GEOM.topY, BELT_GEOM.straightLen + 60, 90);
+        ctx.restore();
+      }
+
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#4a2610';
+      ctx.stroke();
+      ctx.restore();
+
+      // 輸送帶月牙型鏈板動態節拍線（重現圖1輸送帶弧形鏈片質感）
+      const slatCount = 30;
+      for (let i = 0; i < slatCount; i++) {
+        const u = (i / slatCount + game.beltOffset) % 1;
+        const pt = getBeltPoint(u);
+        ctx.strokeStyle = 'rgba(52, 58, 64, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 6, -0.7, 0.7);
+        ctx.stroke();
+      }
+
+      // 橢圓中島資訊文字
+      ctx.fillStyle = (assets.loadedFlags.bg && assets.bg) ? '#fff3e0' : '#5d4037';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `⟳ 下層順時針循環軌道（容量 ${game.beltPlates.length}/${BELT_MAX_PLATES} 盤｜滿 3 圈變黑需點擊銷毀 -$10） ⟳`,
+        450,
+        cy
+      );
+
+      // 繪製循環軌道上的所有壽司盤
+      for (const plate of game.beltPlates) {
+        const pt = getBeltPoint(plate.u);
+        drawSushiPlate(pt.x, pt.y, {
+          sushiId: plate.sushiId,
+          hasRice: true,
+          scale: plate.scaleAnim,
+          spoiled: plate.spoiled,
+          laps: plate.laps,
+          showLapBadge: true
+        });
+
+        // 變黑發臭盤提示玩家點擊銷毀
+        if (plate.spoiled) {
+          ctx.fillStyle = '#b71c1c';
+          drawRoundRect(pt.x - 32, pt.y + 15, 64, 16, 6);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('點擊銷毀-$10', pt.x, pt.y + 23);
+        }
+      }
+    }
+
+    /**
+     * 繪製下方廚房工作檯（食材按鈕直接顯示圖3迷你壽司圖示，中央砧板呈現圖3壽司與動態噴槍）
+     */
+    function drawKitchenWorkspace() {
+      const kGrad = ctx.createLinearGradient(0, 434, 0, 600);
+      kGrad.addColorStop(0, 'rgba(96, 54, 26, 0.93)');
+      kGrad.addColorStop(1, 'rgba(54, 28, 12, 0.96)');
+      ctx.fillStyle = kGrad;
+      ctx.fillRect(0, 434, LOGICAL_WIDTH, 166);
+
+      ctx.strokeStyle = '#3b210e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 434);
+      ctx.lineTo(LOGICAL_WIDTH, 434);
+      ctx.stroke();
+
+      // 區塊小標題
+      ctx.fillStyle = '#ffecb3';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('【1. 點擊食材組裝：先放醋飯 -> 再選配料】', 24, 449);
+      ctx.textAlign = 'center';
+      ctx.fillText('【備餐砧板】', 476, 449);
+      ctx.textAlign = 'left';
+      ctx.fillText('【2. 選擇出餐軌道】', 592, 449);
+
+      // --------------------------------------------------
+      // 1. 左側食材按鈕（直接繪製去背 PNG：白飯、玉子燒、鮪魚、三文魚）
+      // --------------------------------------------------
+      const ingButtons = [
+        { btn: UI_BUTTONS.rice, sushiKey: 'rice', bg: '#f0f8ff', border: '#1e88e5', swatch: '#eceff1' },
+        { btn: UI_BUTTONS.tamago, sushiKey: 'tamago', bg: '#fff8e1', border: '#d94336', swatch: '#ffd54f' },
+        { btn: UI_BUTTONS.tuna, sushiKey: 'tuna', bg: '#fce4ec', border: '#9aa5b1', swatch: '#d62828' },
+        { btn: UI_BUTTONS.salmon, sushiKey: 'salmon', bg: '#fbe9e7', border: '#e6a817', swatch: '#ff7838' }
+      ];
+
+      for (const item of ingButtons) {
+        const b = item.btn;
+        const hovered = isPointInRect(game.pointer.x, game.pointer.y, b);
+        ctx.fillStyle = hovered ? '#ffffff' : item.bg;
+        ctx.strokeStyle = item.border;
+        ctx.lineWidth = 2.5;
+        drawRoundRect(b.x, b.y, b.w, b.h, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        if (item.sushiKey && assets.sushi[item.sushiKey]) {
+          // 顯示去背 PNG 迷你圖示（包含白飯藍盤、玉子燒紅盤、鮪魚銀盤、三文魚金盤）
+          drawSushiPlate(b.x + b.w / 2, b.y + 18, {
+            sushiId: item.sushiKey === 'rice' ? null : item.sushiKey,
+            hasRice: true,
+            scale: 0.46
+          });
+        } else if (item.sushiKey === 'rice') {
+          // 醋飯小飯糰備援圖示
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#5c4033';
+          ctx.lineWidth = 1.6;
+          drawRoundRect(b.x + 24, b.y + 7, 30, 14, 7);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = item.swatch;
+          drawRoundRect(b.x + 16, b.y + 7, b.w - 32, 13, 5);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#3e2723';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(b.label, b.x + b.w / 2, b.y + 37);
+
+        ctx.fillStyle = '#6d4c41';
+        ctx.font = 'bold 10.5px sans-serif';
+        ctx.fillText(b.sub, b.x + b.w / 2, b.y + 52);
+      }
+
+      // 炙燒噴槍長按按鈕
+      const tBtn = UI_BUTTONS.torch;
+      const canSear = game.prep.hasRice && game.prep.topping === 'salmon';
+      ctx.fillStyle = canSear ? '#bf360c' : '#5d4037';
+      ctx.strokeStyle = canSear ? '#ffcc80' : '#3e2723';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(tBtn.x, tBtn.y, tBtn.w, tBtn.h, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      // 按鈕內炙燒進度填充條
+      if (game.prep.isSearing && game.prep.searProgress > 0) {
+        ctx.save();
+        drawRoundRect(tBtn.x + 2, tBtn.y + 2, (tBtn.w - 4) * game.prep.searProgress, tBtn.h - 4, 9);
+        ctx.fillStyle = 'rgba(255, 160, 0, 0.72)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = canSear ? '#fff8e1' : '#bcaaa4';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        game.prep.isSearing ? '🔥 炙燒噴射中... 請持續按住！' : `🔥 ${tBtn.label}`,
+        tBtn.x + tBtn.w / 2,
+        tBtn.y + tBtn.h / 2
+      );
+
+      // --------------------------------------------------
+      // 2. 中央檜木備餐砧板（留有右側空間呈現動態瓦斯噴槍）
+      // --------------------------------------------------
+      ctx.fillStyle = '#e6c295';
+      ctx.strokeStyle = '#5d3a1a';
+      ctx.lineWidth = 3;
+      drawRoundRect(378, 456, 196, 126, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // 砧板木紋裝飾
+      ctx.strokeStyle = 'rgba(141, 85, 36, 0.2)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(390, 490);
+      ctx.lineTo(562, 490);
+      ctx.moveTo(390, 535);
+      ctx.lineTo(562, 535);
+      ctx.stroke();
+
+      const prepSushiX = 450;
+      const prepSushiY = 514;
+
+      if (!game.prep.hasRice && !game.prep.topping) {
+        ctx.fillStyle = '#8d6e63';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('請先點擊左側「醋飯」', 476, 512);
+      } else {
+        // 繪製工作檯中央的壽司（傳入 searProgress 讓鮭魚表面隨長按漸變出炙燒焦香紋路）
+        drawSushiPlate(prepSushiX, prepSushiY, {
+          sushiId: game.prep.topping,
+          hasRice: game.prep.hasRice,
+          scale: 1.38 * game.prep.scaleAnim,
+          searProgress: game.prep.topping === 'salmon' ? game.prep.searProgress : 0
+        });
+
+        // 炙燒完成瞬間的華麗金色光環閃光回饋
+        if (game.prep.flashAlpha > 0) {
+          ctx.save();
+          ctx.globalAlpha = game.prep.flashAlpha;
+          const flashGrad = ctx.createRadialGradient(prepSushiX, prepSushiY - 8, 4, prepSushiX, prepSushiY - 8, 56);
+          flashGrad.addColorStop(0, '#ffffff');
+          flashGrad.addColorStop(0.45, '#ffe082');
+          flashGrad.addColorStop(1, 'rgba(255, 160, 0, 0)');
+          ctx.fillStyle = flashGrad;
+          ctx.beginPath();
+          ctx.arc(prepSushiX, prepSushiY - 8, 56, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 當放上鮭魚壽司但尚未按住炙燒時，在壽司右上方顯示貼心微光小提示
+        if (game.prep.topping === 'salmon' && !game.prep.isSearing && game.prep.torchEnter <= 0.01) {
+          ctx.fillStyle = 'rgba(183, 28, 28, 0.85)';
+          drawRoundRect(488, 466, 78, 20, 6);
+          ctx.fill();
+          ctx.fillStyle = '#fff8e1';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🔥可炙燒升級', 527, 476);
+        }
+
+        // 繪製壽司右側的 Q 版廚用瓦斯噴槍與雙層搖曳火焰（支援滑入與完成收起動畫）
+        if (game.prep.torchEnter > 0.01) {
+          drawKitchenBlowtorch(
+            prepSushiX,
+            prepSushiY,
+            game.prep.torchEnter,
+            game.prep.isSearing,
+            game.prep.searProgress
+          );
+        }
+
+        // 顯示目前組裝狀態文字
+        ctx.fillStyle = '#4e2c0f';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        const statusLabel = game.prep.topping
+          ? `${SUSHI_TYPES[game.prep.topping].name} ($${SUSHI_TYPES[game.prep.topping].price})`
+          : '醋飯（請選配料）';
+        ctx.fillText(statusLabel, 504, 563);
+      }
+
+      // 重做/丟棄小按鈕（位於砧板左下角，不遮擋右側瓦斯噴槍）
+      const dBtn = UI_BUTTONS.discardPrep;
+      const hasAnyPrep = game.prep.hasRice || game.prep.topping;
+      ctx.fillStyle = hasAnyPrep ? '#ef5350' : '#bcaaa4';
+      ctx.strokeStyle = '#4e2c0f';
+      ctx.lineWidth = 1.8;
+      drawRoundRect(dBtn.x, dBtn.y, dBtn.w, dBtn.h, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('重做', dBtn.x + dBtn.w / 2, dBtn.y + dBtn.h / 2);
+
+      // --------------------------------------------------
+      // 3. 右側出餐按鈕（放入循環軌道 & 特急直送 1~4 號桌）
+      // --------------------------------------------------
+      const sushiReady = Boolean(game.prep.hasRice && game.prep.topping);
+
+      const sbBtn = UI_BUTTONS.sendBelt;
+      ctx.fillStyle = sushiReady ? '#2e7d32' : '#5d4037';
+      ctx.strokeStyle = sushiReady ? '#c8e6c9' : '#3e2723';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(sbBtn.x, sbBtn.y, sbBtn.w, sbBtn.h, 11);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = sushiReady ? '#ffffff' : '#bcaaa4';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `⟳ 放入循環軌道 (${game.beltPlates.length}/${BELT_MAX_PLATES})`,
+        sbBtn.x + sbBtn.w / 2,
+        sbBtn.y + sbBtn.h / 2
+      );
+
+      // 特急直送 1～4 號桌按鈕
+      const expBtns = [
+        UI_BUTTONS.express1,
+        UI_BUTTONS.express2,
+        UI_BUTTONS.express3,
+        UI_BUTTONS.express4
+      ];
+
+      for (const eb of expBtns) {
+        const seatCust = game.seats[eb.seatIdx]?.customer;
+        const matchesSeat =
+          sushiReady &&
+          seatCust &&
+          seatCust.finishingTimer === undefined &&
+          seatCust.wantedSushi === game.prep.topping;
+
+        ctx.fillStyle = matchesSeat ? '#0288d1' : (sushiReady ? '#1565c0' : '#4e342e');
+        ctx.strokeStyle = matchesSeat ? '#ffea00' : (sushiReady ? '#90caf9' : '#3e2723');
+        ctx.lineWidth = matchesSeat ? 2.8 : 2;
+        drawRoundRect(eb.x, eb.y, eb.w, eb.h, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = sushiReady ? '#ffffff' : '#a1887f';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡特急', eb.x + eb.w / 2, eb.y + 21);
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(eb.label, eb.x + eb.w / 2, eb.y + 42);
+      }
+    }
+
+    /**
+     * 繪製煙霧、火星粒子與飄浮回饋文字
+     */
+    function drawEffects() {
+      // 柔和白色炙燒香氣煙霧團繪製
+      for (const sm of game.smokePuffs) {
+        ctx.save();
+        const ratio = Math.max(0, sm.life / sm.maxLife);
+        ctx.globalAlpha = ratio * 0.42;
+        ctx.fillStyle = '#fffdf7';
+        ctx.beginPath();
+        ctx.arc(sm.x, sm.y, sm.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 粒子與油花火星繪製
+      for (const p of game.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 飄浮回饋文字繪製
+      for (const ft of game.floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+        ctx.font = `bold ${ft.size}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = ft.stroke;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+    }
+
+    /**
+     * 繪製遊戲開始畫面（標題橫幅、四款壽司盤色展示、完整圖文規則說明與開始按鈕）
+     */
+    function drawStartScreen() {
+      if (assets.loadedFlags.bg && assets.bg) {
+        // 使用圖1《遊戲主場景背景.jpg》作為主視覺背景，加上溫暖暗角襯托規則面板
+        ctx.drawImage(assets.bg, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        ctx.fillStyle = 'rgba(28, 15, 7, 0.46)';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      } else {
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+        bgGrad.addColorStop(0, '#f9eedb');
+        bgGrad.addColorStop(1, '#e4c59e');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+        for (let i = 0; i < 10; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#c62828' : '#b71c1c';
+          drawRoundRect(8 + i * 89, -6, 82, 38, 8);
+          ctx.fill();
+        }
+      }
+
+      // 遊戲主標題木匾額
+      ctx.fillStyle = 'rgba(72, 38, 16, 0.95)';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 5;
+      drawRoundRect(160, 34, 580, 90, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd54f';
+      ctx.font = 'bold 36px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🍣 極速迴轉！壽司大作戰 ⚡', 450, 69);
+
+      ctx.fillStyle = '#ffe0b2';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('雙層軌道 × 炙燒噴槍 × 90 秒高速壽司經營挑戰', 450, 104);
+
+      // 展示四款壽司盤價位小卡（自動呈現圖3壽司圖示）
+      const demoSushis = ['tamago', 'tuna', 'salmon', 'seared_salmon'];
+      demoSushis.forEach((id, idx) => {
+        const cx = 210 + idx * 160;
+        const cy = 168;
+        ctx.fillStyle = 'rgba(255, 252, 244, 0.94)';
+        ctx.strokeStyle = SUSHI_TYPES[id].plateColor;
+        ctx.lineWidth = 2.5;
+        drawRoundRect(cx - 68, cy - 28, 136, 58, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        drawSushiPlate(cx - 32, cy + 4, { sushiId: id, hasRice: true, scale: 0.82 });
+        ctx.fillStyle = '#3e2723';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(SUSHI_TYPES[id].name, cx + 2, cy - 6);
+        ctx.fillStyle = '#d84315';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText(`$${SUSHI_TYPES[id].price}`, cx + 2, cy + 13);
+      });
+
+      // 雙欄規則說明面板
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.94)';
+      ctx.strokeStyle = '#8d6e63';
+      ctx.lineWidth = 3;
+      drawRoundRect(55, 210, 790, 242, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      // 左欄規則
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.fillStyle = '#bf360c';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('🍙 壽司製作與炙燒噴槍：', 82, 240);
+      ctx.fillStyle = '#4e342e';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('先點「醋飯」再點配料；放上鮭魚後按住「炙燒噴槍」1 秒，', 82, 261);
+      ctx.fillText('噴槍會滑出炙烤升級為高價黑盤「炙燒鮭魚 ($50)」！', 82, 280);
+
+      ctx.fillStyle = '#1565c0';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('👥 三大特色顧客：', 82, 314);
+      ctx.fillStyle = '#4e342e';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('• 普通顧客：點 1 盤壽司，耐心值中等。', 82, 335);
+      ctx.fillText('• 大胃王：連吃 3 盤同款壽司，收盤觸發「整單雙倍金額」！', 82, 355);
+      ctx.fillText('• 美食評論家：只拿 <1 圈的新鮮壽司，成功大幅提升星級 ★！', 82, 375);
+
+      // 在左欄下方展示已載入的三位去背食客角色小立繪與白飯小圖示
+      ['normal', 'bigEater', 'critic'].forEach((ck, idx) => {
+        const sp = assets.customers[ck];
+        if (!sp) return;
+        const h = 54;
+        const w = h * (sp.width / Math.max(1, sp.height));
+        ctx.drawImage(sp, 115 + idx * 96 - w / 2, 386, w, h);
+      });
+      if (assets.sushi.rice) {
+        drawSushiPlate(402, 415, { sushiId: null, hasRice: true, scale: 0.72 });
+      }
+
+      // 中線分隔
+      ctx.strokeStyle = '#d7ccc8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(458, 226);
+      ctx.lineTo(458, 436);
+      ctx.stroke();
+
+      // 右欄規則
+      ctx.fillStyle = '#2e7d32';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('🚄 雙層軌道策略：', 478, 240);
+      ctx.fillStyle = '#4e342e';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('• 下層循環軌道：順時針巡迴全場，可提前備餐。', 478, 261);
+      ctx.fillText('• 上層特急軌道：指定 1～4 號桌高速精準直送（0圈最新鮮）！', 478, 281);
+
+      ctx.fillStyle = '#6a1b9a';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('💀 3 圈乾掉懲罰：', 478, 315);
+      ctx.fillStyle = '#4e342e';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('下層循環超過 3 圈會變黑發臭，必須點擊銷毀 (-$10)。', 478, 336);
+
+      ctx.fillStyle = '#e65100';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('💰 點擊收盤與 5 秒 Combo：', 478, 370);
+      ctx.fillStyle = '#4e342e';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('顧客吃完後點擊桌上空盤收錢，5 秒內連續收盤獲額外小費！', 478, 391);
+      ctx.fillText('📱 支援手機雙指同時操作（左指炙燒、右指收盤出餐）！', 478, 412);
+
+      // 開始營業大按鈕
+      const sBtn = UI_BUTTONS.startBtn;
+      const hover = isPointInRect(game.pointer.x, game.pointer.y, sBtn);
+      ctx.fillStyle = hover ? '#e65100' : '#d84315';
+      ctx.strokeStyle = '#fff3e0';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(sBtn.x, sBtn.y, sBtn.w, sBtn.h, 29);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('開始營業！', sBtn.x + sBtn.w / 2, sBtn.y + sBtn.h / 2);
+
+      // 右上靜音按鈕
+      const mBtn = UI_BUTTONS.mute;
+      ctx.fillStyle = sound.muted ? '#546e7a' : '#5d4037';
+      drawRoundRect(mBtn.x, mBtn.y, mBtn.w, mBtn.h, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '18px sans-serif';
+      ctx.fillText(sound.muted ? '🔇' : '🔊', mBtn.x + mBtn.w / 2, mBtn.y + mBtn.h / 2 + 1);
+
+      drawEffects();
+    }
+
+    /**
+     * 繪製營業結束結算畫面（總營業額、服務顧客數、最高 Combo、星級評價與 S/A/B/C 級評定）
+     */
+    function drawResultScreen() {
+      // 背景保留店鋪視覺並加上柔和暗角遮罩
+      drawBackgroundAndSeats();
+      drawDualTracks();
+      drawKitchenWorkspace();
+
+      ctx.fillStyle = 'rgba(28, 16, 10, 0.78)';
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      // 結算木框面板
+      ctx.fillStyle = '#fff8ee';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 6;
+      drawRoundRect(175, 58, 550, 508, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#4e2c14';
+      drawRoundRect(255, 38, 390, 54, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🏮 本日營業結算報告 🏮', 450, 65);
+
+      // 計算綜合評級 (S / A / B / C)
+      const totalScore = game.money + game.stars * 45 + game.maxCombo * 8;
+      let rank = 'C';
+      let rankColor = '#546e7a';
+      let rankTitle = '見習壽司學徒';
+      if (totalScore >= 580 && game.stars >= 4.0) {
+        rank = 'S';
+        rankColor = '#d84315';
+        rankTitle = '傳說級壽司之神！';
+      } else if (totalScore >= 380) {
+        rank = 'A';
+        rankColor = '#ef6c00';
+        rankTitle = '超人氣排隊名店！';
+      } else if (totalScore >= 220) {
+        rank = 'B';
+        rankColor = '#2e7d32';
+        rankTitle = '口碑穩定職人店鋪';
+      }
+
+      // 各項統計列
+      const stats = [
+        { label: '💰 總營業額', val: `$${game.money}`, color: '#2e7d32' },
+        { label: '😊 服務顧客數', val: `${game.servedCustomers} 位`, color: '#1565c0' },
+        { label: '🔥 最高連擊數', val: `Combo x${game.maxCombo}`, color: '#e65100' },
+        { label: '⭐ 店鋪最終星級', val: `${game.stars.toFixed(1)} / 5.0 星`, color: '#f57f17' }
+      ];
+
+      stats.forEach((st, idx) => {
+        const ry = 132 + idx * 56;
+        ctx.fillStyle = '#f5ead8';
+        drawRoundRect(215, ry - 20, 310, 42, 10);
+        ctx.fill();
+
+        ctx.fillStyle = '#4e342e';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(st.label, 232, ry + 1);
+
+        ctx.fillStyle = st.color;
+        ctx.font = 'bold 19px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(st.val, 508, ry + 1);
+      });
+
+      // 右側大型綜合評級印章
+      ctx.save();
+      ctx.translate(618, 215);
+      ctx.rotate(-0.1);
+      ctx.fillStyle = '#fffdf9';
+      ctx.strokeStyle = rankColor;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = rankColor;
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('綜合評價', 0, -34);
+      ctx.font = 'bold 62px sans-serif';
+      ctx.fillText(rank, 0, 12);
+      ctx.restore();
+
+      // 評語橫幅
+      ctx.fillStyle = rankColor;
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`「${rankTitle}」`, 450, 396);
+
+      // 星級視覺排列
+      for (let s = 1; s <= 5; s++) {
+        const active = game.stars >= s - 0.25;
+        drawStarShape(370 + (s - 1) * 40, 442, 15, 7, active ? '#ffc107' : '#d7ccc8', '#8d6e63');
+      }
+
+      // 再玩一局按鈕
+      const rBtn = UI_BUTTONS.restartBtn;
+      const hover = isPointInRect(game.pointer.x, game.pointer.y, rBtn);
+      ctx.fillStyle = hover ? '#2e7d32' : '#388e3c';
+      ctx.strokeStyle = '#e8f5e9';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(rBtn.x, rBtn.y, rBtn.w, rBtn.h, 29);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 23px sans-serif';
+      ctx.fillText('再玩一局！', rBtn.x + rBtn.w / 2, rBtn.y + rBtn.h / 2);
+    }
+
+    // ============================================================================
+    // 11. 座標轉換與滑鼠 / 手機多點觸控互動處理
+    // ============================================================================
+    let activeSearPointerId = null; // 追蹤正在按住炙燒噴槍的手指 ID，支援雙指同時操作
+
+    function isPointInRect(px, py, rect) {
+      if (!rect) return false;
+      return px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h;
+    }
+
+    function isPointInRectPadded(px, py, rect, pad = 0) {
+      if (!rect) return false;
+      return (
+        px >= rect.x - pad &&
+        px <= rect.x + rect.w + pad &&
+        py >= rect.y - pad &&
+        py <= rect.y + rect.h + pad
+      );
+    }
+
+    function getCanvasCoords(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+        y: ((clientY - rect.top) / rect.height) * LOGICAL_HEIGHT
+      };
+    }
+
+    function handlePointerDown(clientX, clientY, pointerId = 'mouse') {
+      sound.unlock();
+      const { x, y } = getCanvasCoords(clientX, clientY);
+      game.pointer.x = x;
+      game.pointer.y = y;
+      game.pointer.down = true;
+
+      // 靜音切換按鈕（所有畫面皆可點擊）
+      if (isPointInRect(x, y, UI_BUTTONS.mute)) {
+        sound.toggleMute();
+        return;
+      }
+
+      // 開始畫面按鈕
+      if (game.scene === 'START') {
+        if (isPointInRect(x, y, UI_BUTTONS.startBtn)) {
+          sound.playPop(520, 880, 0.12);
+          resetGame();
+        }
+        return;
+      }
+
+      // 結算畫面按鈕
+      if (game.scene === 'RESULT') {
+        if (isPointInRect(x, y, UI_BUTTONS.restartBtn)) {
+          sound.playPop(520, 880, 0.12);
+          resetGame();
+        }
+        return;
+      }
+
+      // 營業中互動判定（針對手指觸控加大空盤與移動變質盤的感應範圍）
+      if (game.scene === 'PLAYING') {
+        // 1. 點擊回收顧客桌上的空盤堆
+        for (const seat of game.seats) {
+          if (seat.emptyPlates) {
+            if (Math.abs(x - seat.x) <= 56 && y >= 125 && y <= 236) {
+              collectEmptyPlates(seat);
+              return;
+            }
+          }
+        }
+
+        // 2. 點擊下層循環軌道上變黑發臭的壽司進行銷毀 (-$10)
+        for (let i = game.beltPlates.length - 1; i >= 0; i--) {
+          const plate = game.beltPlates[i];
+          if (!plate.spoiled) continue;
+          const pt = getBeltPoint(plate.u);
+          if (Math.hypot(x - pt.x, y - pt.y) <= 42) {
+            cleanSpoiledPlate(i, pt.x, pt.y);
+            return;
+          }
+        }
+
+        // 3. 左側食材按鈕
+        if (isPointInRect(x, y, UI_BUTTONS.rice)) {
+          clickRice();
+          return;
+        }
+        if (isPointInRect(x, y, UI_BUTTONS.tamago)) {
+          clickTopping('tamago');
+          return;
+        }
+        if (isPointInRect(x, y, UI_BUTTONS.tuna)) {
+          clickTopping('tuna');
+          return;
+        }
+        if (isPointInRect(x, y, UI_BUTTONS.salmon)) {
+          clickTopping('salmon');
+          return;
+        }
+
+        // 4. 炙燒噴槍長按按鈕
+        if (isPointInRect(x, y, UI_BUTTONS.torch)) {
+          if (game.prep.hasRice && game.prep.topping === 'salmon') {
+            game.prep.isSearing = true;
+            activeSearPointerId = pointerId;
+            sound.startTorchSizzle();
+          } else if (game.prep.topping === 'seared_salmon') {
+            addFloatingText(450, 480, '已經是炙燒鮭魚囉！', '#ffe082', 16);
+            sound.playWarn();
+          } else {
+            addFloatingText(200, 515, '需先組合「醋飯＋鮭魚」才能炙燒！', '#ff9e80', 16);
+            sound.playWarn();
+          }
+          return;
+        }
+
+        // 5. 中央砧板重做按鈕
+        if (isPointInRect(x, y, UI_BUTTONS.discardPrep)) {
+          discardPrep();
+          return;
+        }
+
+        // 6. 右側出餐按鈕（循環軌道 & 特急 1~4 號桌）
+        if (isPointInRect(x, y, UI_BUTTONS.sendBelt)) {
+          sendToBelt();
+          return;
+        }
+        const expBtns = [
+          UI_BUTTONS.express1,
+          UI_BUTTONS.express2,
+          UI_BUTTONS.express3,
+          UI_BUTTONS.express4
+        ];
+        for (const eb of expBtns) {
+          if (isPointInRect(x, y, eb)) {
+            sendExpress(eb.seatIdx);
+            return;
+          }
+        }
+      }
+    }
+
+    function handlePointerMove(clientX, clientY, pointerId = 'mouse') {
+      const { x, y } = getCanvasCoords(clientX, clientY);
+      game.pointer.x = x;
+      game.pointer.y = y;
+
+      if (!game.prep.isSearing) {
+        activeSearPointerId = null;
+        return;
+      }
+
+      // 僅在「按住噴槍的那根手指」滑出容錯範圍外時才停止炙燒（預留 18px 手指微晃容錯）
+      if (pointerId === activeSearPointerId && !isPointInRectPadded(x, y, UI_BUTTONS.torch, 18)) {
+        game.prep.isSearing = false;
+        activeSearPointerId = null;
+        sound.stopTorchSizzle();
+      }
+    }
+
+    function handlePointerUp(pointerId = 'mouse') {
+      if (pointerId === 'mouse' || pointerId === 'all') {
+        game.pointer.down = false;
+      }
+      if (game.prep.isSearing && (pointerId === 'all' || pointerId === activeSearPointerId)) {
+        game.prep.isSearing = false;
+        activeSearPointerId = null;
+        sound.stopTorchSizzle();
+      }
+    }
+
+    // 防止手機長按 1 秒炙燒時彈出瀏覽器右鍵/儲存選單
+    gameWrapperEl.addEventListener('contextmenu', e => e.preventDefault());
+
+    // 註冊滑鼠事件
+    canvas.addEventListener('mousedown', e => handlePointerDown(e.clientX, e.clientY, 'mouse'));
+    window.addEventListener('mousemove', e => handlePointerMove(e.clientX, e.clientY, 'mouse'));
+    window.addEventListener('mouseup', () => handlePointerUp('mouse'));
+    canvas.addEventListener('mouseleave', () => handlePointerUp('mouse'));
+    window.addEventListener('blur', () => handlePointerUp('all'));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) handlePointerUp('all');
+    });
+
+    // 註冊手機多點觸控事件（支援左指按住炙燒、右指同時點擊收盤或出餐）
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        handlePointerDown(t.clientX, t.clientY, t.identifier);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        handlePointerMove(t.clientX, t.clientY, t.identifier);
+      }
+    }, { passive: false });
+
+    window.addEventListener('touchend', e => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        handlePointerUp(e.changedTouches[i].identifier);
+      }
+    });
+
+    window.addEventListener('touchcancel', e => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        handlePointerUp(e.changedTouches[i].identifier);
+      }
+    });
+
+    // 手機全螢幕與自動橫向鎖定輔助按鈕
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    if (fullscreenBtn) {
+      const canFullscreen = Boolean(
+        document.fullscreenEnabled || document.webkitFullscreenEnabled
+      );
+      if (!canFullscreen) {
+        fullscreenBtn.style.display = 'none';
+      } else {
+        fullscreenBtn.addEventListener('click', async () => {
+          sound.unlock();
+          try {
+            const docEl = document.documentElement;
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+              if (docEl.requestFullscreen) await docEl.requestFullscreen();
+              else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+              if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(() => {});
+              }
+            } else {
+              if (document.exitFullscreen) await document.exitFullscreen();
+              else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+          } catch (err) {}
+        });
+      }
+    }
+
+    // ============================================================================
+    // 12. 主動畫迴圈啟動 (Game Loop)
+    // ============================================================================
+    let lastTimestamp = 0;
+
+    function mainLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      lastTimestamp = timestamp;
+
+      updateGame(dt);
+
+      ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
+      ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      if (game.scene === 'START') {
+        drawStartScreen();
+      } else if (game.scene === 'PLAYING') {
+        drawBackgroundAndSeats();
+        drawDualTracks();
+        drawKitchenWorkspace();
+        drawHUD();
+        drawEffects();
+      } else if (game.scene === 'RESULT') {
+        drawResultScreen();
+      }
+
+      requestAnimationFrame(mainLoop);
+    }
+
+    window.onload = function () {
+      requestAnimationFrame(mainLoop);
+    };
+  </script>
+</body>
+</html>
