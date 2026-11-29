@@ -119,15 +119,15 @@
 <body>
   <!-- 手機直向時的橫放與全螢幕輔助提示列 -->
   <div id="mobile-portrait-bar">
-    <span>📱 建議將手機橫放遊玩，按鈕更大更好按！</span>
+    <span>📱 強力建議將手機橫放遊玩，按鈕更大更好控制！</span>
     <button id="fullscreenBtn" type="button">⛶ 全螢幕</button>
   </div>
 
   <!-- 遊戲主畫布容器 -->
   <div id="game-wrapper">
     <canvas id="gameCanvas" width="900" height="600"></canvas>
-    <!-- 支援預覽環境或本機一鍵選取 / 拖曳載入美術素材圖檔 -->
-    <input type="file" id="assetFileInput" multiple accept="image/*" style="display: none;" />
+    <!-- 支援預覽環境或本機一鍵選取 / 拖曳載入美術與音效素材檔 -->
+    <input type="file" id="assetFileInput" multiple accept="image/*,audio/*" style="display: none;" />
   </div>
 
   <script>
@@ -644,10 +644,13 @@
       return resultLabel;
     }
 
-    // 處理使用者選取或一次拖曳多張去背 PNG 圖檔
+    // 處理使用者選取或一次拖曳多張去背 PNG 圖檔與 BGM / SFX 音訊檔
     function handleImportedFiles(fileList) {
       if (!fileList || fileList.length === 0) return;
-      const imageFiles = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+      const allFiles = Array.from(fileList);
+
+      // 1. 處理圖片素材
+      const imageFiles = allFiles.filter(f => f.type.startsWith('image/'));
       imageFiles.forEach((file, idx) => {
         const url = URL.createObjectURL(file);
         const img = new Image();
@@ -660,6 +663,14 @@
         };
         img.src = url;
       });
+
+      // 2. 處理 BGM 與 3 款遊戲音效檔（炙燒噴槍、顧客生氣離開、捏壽司）
+      const audioFiles = allFiles.filter(
+        f => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(f.name)
+      );
+      if (audioFiles.length > 0) {
+        sound.importAudioFiles(audioFiles);
+      }
     }
 
     // 啟動時自動載入同資料夾下的 10 張美術素材（背景 + 3 張食客去背 PNG + 6 張壽司與白飯去背 PNG）
@@ -718,40 +729,46 @@
     });
 
     // ============================================================================
-    // 1. 遊戲常數與資料定義
+    // 1. 遊戲核心參數、壽司價目表與顧客類型定義
     // ============================================================================
+    const GAME_DURATION = 90;     // 每局營業時間 90 秒
+    const COMBO_WINDOW = 5.0;     // 5 秒內連續收盤累積 Combo
+    const SPOIL_LAPS = 3;         // 循環軌道繞行滿 3 圈變黑發臭
+    const BELT_MAX_PLATES = 12;   // 下層循環軌道最大容量
+    const SEAT_X = [174, 358, 542, 726]; // 1～4 號桌座位水平中心座標
+
     const SUSHI_TYPES = {
       tamago: {
         id: 'tamago',
         name: '玉子燒',
         price: 10,
-        plateColor: '#d94336',      // 紅盤
-        plateRim: '#ff7b6e',
-        plateDark: '#99251b'
+        plateColor: '#d94336',
+        plateRim: '#ff8a80',
+        plateDark: '#8e1e14'
       },
       tuna: {
         id: 'tuna',
-        name: '鮪魚',
+        name: '吞拿魚',
         price: 20,
-        plateColor: '#9aa5b1',      // 銀盤
+        plateColor: '#9aa5b1',
         plateRim: '#e4e7eb',
-        plateDark: '#616e7c'
+        plateDark: '#52606d'
       },
       salmon: {
         id: 'salmon',
-        name: '鮭魚',
+        name: '三文魚',
         price: 30,
-        plateColor: '#e6a817',      // 金盤
-        plateRim: '#ffe066',
-        plateDark: '#9c6f08'
+        plateColor: '#e6a817',
+        plateRim: '#ffe082',
+        plateDark: '#9c6b06'
       },
       seared_salmon: {
         id: 'seared_salmon',
-        name: '炙燒鮭魚',
+        name: '炙燒三文魚',
         price: 50,
-        plateColor: '#2d3136',      // 黑盤
-        plateRim: '#68707a',
-        plateDark: '#121417'
+        plateColor: '#2d3136',
+        plateRim: '#7b8794',
+        plateDark: '#14171a'
       }
     };
 
@@ -760,7 +777,7 @@
         type: 'normal',
         label: '普通顧客',
         neededCount: 1,
-        patienceTime: 24, // 秒
+        patienceTime: 24,
         starGain: 0.15,
         starPenalty: 0.35
       },
@@ -768,47 +785,72 @@
         type: 'bigEater',
         label: '大胃王',
         neededCount: 3,
-        patienceTime: 34, // 秒
-        starGain: 0.3,
+        patienceTime: 30,
+        starGain: 0.30,
         starPenalty: 0.45
       },
       critic: {
         type: 'critic',
         label: '美食評論家',
         neededCount: 1,
-        patienceTime: 16, // 耐心較短
-        starGain: 0.6,    // 成功大幅加星
-        starPenalty: 0.6
+        patienceTime: 16,
+        starGain: 0.65,
+        starPenalty: 0.60
       }
     };
 
-    // 4 個座位 X 座標與對應循環軌道取餐進度點
-    const SEAT_X = [175, 355, 545, 725];
-    const BELT_MAX_PLATES = 12;      // 循環軌道容量上限
-    const GAME_DURATION = 90;        // 營業時間 90 秒
-    const COMBO_WINDOW = 5.0;        // 5 秒內連續收盤累計 Combo
-    const SPOIL_LAPS = 3;            // 繞行 >= 3 圈變黑發臭
-
     // ============================================================================
-    // 2. Web Audio API 音效合成器（無外部音檔，純程式合成）
+    // 2. 音樂與音效管理器（支援外部 BGM + 3 大自訂 SFX 載入／拖曳匯入，並內建木琴爵士 BGM 與擬真音效）
     // ============================================================================
     class SoundManager {
       constructor() {
         this.ctx = null;
         this.muted = false;
+        this._iosUnlocked = false;
+
+        // 自訂音檔儲存槽：背景音樂 BGM + 3 個指定 SFX（炙燒噴槍、顧客生氣離開、捏壽司）
+        this.custom = {
+          bgm: { buffer: null, element: null },
+          torch: { buffer: null, element: null },
+          angry: { buffer: null, element: null },
+          makeSushi: { buffer: null, element: null }
+        };
+
+        // BGM 播放狀態與排程器
+        this.bgmPlaying = false;
+        this.bgmMode = 'PLAYING'; // 'START' | 'PLAYING'
+        this.bgmBus = null;
+        this.customBgmSource = null;
+        this.customBgmGain = null;
+        this.bgmTimerId = null;
+        this.bgmStep = 0;
+        this.bgmNextNoteTime = 0;
+        this._pausedByVisibility = false;
+
+        // 炙燒噴槍持續音效節點（支援自訂音檔與合成音效平滑淡出）
         this.torchNoiseNode = null;
         this.torchGainNode = null;
-        this._iosUnlocked = false;
+        this.customTorchSource = null;
+        this.customTorchGain = null;
+        this.customTorchEl = null;
       }
 
-      // 首次使用者互動時解鎖 AudioContext（完整支援 iOS Safari 靜音解鎖與來電/切頁後恢復）
-      unlock() {
+      ensureContext() {
         if (!this.ctx) {
           const AudioCtx = window.AudioContext || window.webkitAudioContext;
           if (AudioCtx) {
             this.ctx = new AudioCtx();
+            this.bgmBus = this.ctx.createGain();
+            this.bgmBus.gain.value = 0.38;
+            this.bgmBus.connect(this.ctx.destination);
           }
         }
+        return this.ctx;
+      }
+
+      // 首次使用者互動時解鎖 AudioContext（完整支援 iOS Safari 靜音解鎖與切頁恢復）
+      unlock() {
+        this.ensureContext();
         if (this.ctx) {
           if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
             this.ctx.resume();
@@ -828,10 +870,811 @@
 
       toggleMute() {
         this.muted = !this.muted;
-        if (this.muted) this.stopTorchSizzle();
+        if (this.muted) {
+          this.stopTorchSizzle();
+          this.stopBgm();
+        } else if (typeof game !== 'undefined' && game.scene === 'PLAYING') {
+          this.startBgm('PLAYING');
+        }
       }
 
-      // 點擊食材/按鈕清脆啵聲
+      handleVisibilityChange(isHidden) {
+        if (isHidden) {
+          if (this.bgmPlaying) {
+            this._pausedByVisibility = true;
+            this.stopBgm();
+          }
+        } else if (this._pausedByVisibility) {
+          this._pausedByVisibility = false;
+          if (!this.muted && typeof game !== 'undefined' && game.scene === 'PLAYING') {
+            this.unlock();
+            this.startBgm('PLAYING');
+          }
+        }
+      }
+
+      hasCustomAudio(slot) {
+        return Boolean(this.custom[slot] && (this.custom[slot].buffer || this.custom[slot].element));
+      }
+
+      // 自動裁切 SFX 開頭與結尾的多餘空白靜音，確保點擊「捏壽司」與「炙燒噴槍」零延遲即時發聲
+      trimAudioBuffer(audioBuffer, isSfx = true) {
+        if (!audioBuffer || !this.ctx) return audioBuffer;
+        const sampleRate = audioBuffer.sampleRate;
+        const length = audioBuffer.length;
+        const channels = audioBuffer.numberOfChannels;
+        const ch0 = audioBuffer.getChannelData(0);
+
+        const startThreshold = isSfx ? 0.005 : 0.0012;
+        const endThreshold = isSfx ? 0.003 : 0.0012;
+
+        let startSample = 0;
+        if (isSfx) {
+          while (startSample < length && Math.abs(ch0[startSample]) < startThreshold) {
+            startSample++;
+          }
+          // 保留 4ms 前導緩衝以完整保留瞬態音頭
+          startSample = Math.max(0, startSample - Math.floor(sampleRate * 0.004));
+        }
+
+        let endSample = length - 1;
+        while (endSample > startSample && Math.abs(ch0[endSample]) < endThreshold) {
+          endSample--;
+        }
+        // 保留自然尾韻（SFX 45ms / BGM 180ms）讓循環與收尾更順暢
+        const tailPad = Math.floor(sampleRate * (isSfx ? 0.045 : 0.18));
+        endSample = Math.min(length - 1, endSample + tailPad);
+
+        const trimmedLen = endSample - startSample + 1;
+        if (trimmedLen <= 0 || trimmedLen >= length * 0.98) {
+          return audioBuffer;
+        }
+
+        const trimmed = this.ctx.createBuffer(channels, trimmedLen, sampleRate);
+        for (let c = 0; c < channels; c++) {
+          const srcData = audioBuffer.getChannelData(c);
+          trimmed.getChannelData(c).set(srcData.subarray(startSample, endSample + 1));
+        }
+        return trimmed;
+      }
+
+      async loadCustomArrayBuffer(slot, arrayBuffer) {
+        const ctx = this.ensureContext();
+        if (!ctx) return false;
+        const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+        this.custom[slot].buffer = this.trimAudioBuffer(decoded, slot !== 'bgm');
+        if (slot === 'bgm' && this.bgmPlaying && !this.muted) {
+          this.startBgm(this.bgmMode);
+        }
+        return true;
+      }
+
+      setCustomAudioElement(slot, audioEl) {
+        this.custom[slot].element = audioEl;
+        if (slot === 'bgm' && this.bgmPlaying && !this.muted) {
+          this.startBgm(this.bgmMode);
+        }
+      }
+
+      // 自動讀取同資料夾下的 BGM 與 3 個遊戲音效檔（支援 http/https 與本機 file:// 開啟）
+      initDefaultAudioAssets() {
+        const candidates = {
+          bgm: ['BGM.m4a', 'BGM.mp3', 'bgm.m4a', 'bgm.mp3', '背景音樂.m4a', '背景音樂.mp3', 'BGM.wav', '背景音樂.wav'],
+          torch: ['炙燒噴槍.m4a', '炙燒噴槍.mp3', '炙燒噴槍.wav', '噴槍.m4a', '噴槍.mp3', 'torch.m4a', 'torch.mp3'],
+          angry: ['顧客生氣離開.m4a', '顧客生氣離開.mp3', '顧客生氣離開.wav', '生氣離開.m4a', '生氣離開.mp3', 'angry.m4a', 'angry.mp3'],
+          makeSushi: ['捏壽司.m4a', '捏壽司.mp3', '捏壽司.wav', '壽司.m4a', '壽司.mp3', 'sushi.m4a', 'sushi.mp3']
+        };
+
+        const tryLoadSlot = (slot, urls, idx = 0) => {
+          if (idx >= urls.length || this.hasCustomAudio(slot)) return;
+          const url = urls[idx];
+
+          if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+            fetch(url)
+              .then(res => {
+                if (!res.ok) throw new Error('not found');
+                return res.arrayBuffer();
+              })
+              .then(buf => this.loadCustomArrayBuffer(slot, buf))
+              .catch(() => tryLoadSlot(slot, urls, idx + 1));
+          } else {
+            const audio = new Audio();
+            audio.preload = 'auto';
+            let done = false;
+            audio.oncanplaythrough = () => {
+              if (done) return;
+              done = true;
+              this.setCustomAudioElement(slot, audio);
+            };
+            audio.onerror = () => {
+              if (done) return;
+              done = true;
+              tryLoadSlot(slot, urls, idx + 1);
+            };
+            audio.src = url;
+          }
+        };
+
+        Object.keys(candidates).forEach(slot => tryLoadSlot(slot, candidates[slot], 0));
+      }
+
+      // 智慧辨識拖曳或選取匯入的音訊檔（支援檔名關鍵字 + 音訊長度與聲學特徵自動歸位）
+      async importAudioFiles(files) {
+        this.unlock();
+        const ctx = this.ensureContext();
+        const slotLabels = {
+          bgm: '🎵 背景音樂 BGM',
+          torch: '🔥 音效：炙燒噴槍',
+          angry: '💢 音效：顧客生氣離開',
+          makeSushi: '🍣 音效：捏壽司'
+        };
+
+        const decodedItems = [];
+        for (const file of files) {
+          try {
+            const arr = await file.arrayBuffer();
+            if (ctx) {
+              const buffer = await ctx.decodeAudioData(arr.slice(0));
+              decodedItems.push({ file, name: file.name.toLowerCase(), buffer, element: null });
+            } else {
+              const el = new Audio(URL.createObjectURL(file));
+              decodedItems.push({ file, name: file.name.toLowerCase(), buffer: null, element: el });
+            }
+          } catch (err) {
+            const el = new Audio(URL.createObjectURL(file));
+            decodedItems.push({ file, name: file.name.toLowerCase(), buffer: null, element: el });
+          }
+        }
+
+        const assigned = [];
+        const unassignedSfx = [];
+
+        // 第一階段：依中英文檔名關鍵字與音訊長度 (>8秒必為 BGM) 精準配對
+        for (const item of decodedItems) {
+          const n = item.name;
+          let targetSlot = null;
+
+          if (n.includes('bgm') || n.includes('背景') || n.includes('音樂') || n.includes('music')) {
+            targetSlot = 'bgm';
+          } else if (
+            n.includes('炙燒') || n.includes('噴槍') || n.includes('火') ||
+            n.includes('torch') || n.includes('sear') || n.includes('flame')
+          ) {
+            targetSlot = 'torch';
+          } else if (
+            n.includes('生氣') || n.includes('離開') || n.includes('怒') ||
+            n.includes('客') || n.includes('angry') || n.includes('leave')
+          ) {
+            targetSlot = 'angry';
+          } else if (
+            n.includes('捏') || n.includes('壽司') || n.includes('醋飯') ||
+            n.includes('飯') || n.includes('sushi') || n.includes('make')
+          ) {
+            targetSlot = 'makeSushi';
+          } else if (item.buffer && item.buffer.duration > 8.0) {
+            targetSlot = 'bgm';
+          }
+
+          if (targetSlot) {
+            assigned.push({ slot: targetSlot, item });
+          } else {
+            unassignedSfx.push(item);
+          }
+        }
+
+        // 第二階段：若匯入的短音效檔未命名關鍵字，依聲學能量持續度、過零率 (ZCR) 與峰值衝擊度自動配對
+        if (unassignedSfx.length > 0) {
+          const analyzeSfx = (buffer) => {
+            if (!buffer) return { sustainHiss: 0, crest: 0 };
+            const data = buffer.getChannelData(0);
+            const len = data.length;
+            let peak = 0;
+            let sumSq = 0;
+            let zc = 0;
+            const win = Math.max(1, Math.floor(buffer.sampleRate * 0.02));
+            let activeWins = 0;
+            let totalWins = 0;
+
+            for (let i = 0; i < len; i++) {
+              const v = Math.abs(data[i]);
+              if (v > peak) peak = v;
+              sumSq += data[i] * data[i];
+              if (i > 0 && (data[i] >= 0) !== (data[i - 1] >= 0)) zc++;
+            }
+
+            for (let w = 0; w + win <= len; w += win) {
+              let wSum = 0;
+              for (let j = 0; j < win; j++) wSum += data[w + j] * data[w + j];
+              const wRms = Math.sqrt(wSum / win);
+              totalWins++;
+              if (wRms > peak * 0.12) activeWins++;
+            }
+
+            const rms = Math.sqrt(sumSq / Math.max(1, len)) || 0.0001;
+            const activeRatio = activeWins / Math.max(1, totalWins);
+            const zcr = zc / Math.max(1, len);
+            return {
+              sustainHiss: activeRatio * (0.4 + zcr * 4),
+              crest: peak / rms
+            };
+          };
+
+          const usedSlots = new Set(assigned.map(a => a.slot));
+          if (unassignedSfx.length >= 2) {
+            const scored = unassignedSfx.map(it => ({ item: it, feat: analyzeSfx(it.buffer) }));
+            if (!usedSlots.has('torch') && scored.length > 0) {
+              scored.sort((a, b) => b.feat.sustainHiss - a.feat.sustainHiss);
+              assigned.push({ slot: 'torch', item: scored.shift().item });
+              usedSlots.add('torch');
+            }
+            if (!usedSlots.has('angry') && scored.length > 0) {
+              scored.sort((a, b) => b.feat.crest - a.feat.crest);
+              assigned.push({ slot: 'angry', item: scored.shift().item });
+              usedSlots.add('angry');
+            }
+            for (const rem of scored) {
+              const fallbackOrder = ['makeSushi', 'torch', 'angry', 'bgm'];
+              const nextSlot = fallbackOrder.find(s => !usedSlots.has(s)) || 'makeSushi';
+              assigned.push({ slot: nextSlot, item: rem.item });
+              usedSlots.add(nextSlot);
+            }
+          } else {
+            const single = unassignedSfx[0];
+            const order = ['torch', 'angry', 'makeSushi'];
+            const target = order.find(s => !this.hasCustomAudio(s) && !usedSlots.has(s)) || 'makeSushi';
+            assigned.push({ slot: target, item: single });
+          }
+        }
+
+        // 套用所有已分類音訊並顯示畫面回饋
+        let importedBgm = false;
+        assigned.forEach(({ slot, item }, idx) => {
+          if (item.buffer) {
+            this.custom[slot].buffer = this.trimAudioBuffer(item.buffer, slot !== 'bgm');
+          } else if (item.element) {
+            this.custom[slot].element = item.element;
+          }
+          if (slot === 'bgm') importedBgm = true;
+
+          if (typeof addFloatingText === 'function') {
+            const fxX = assigned.length > 2 ? (idx % 2 === 0 ? 305 : 595) : 450;
+            const fxY = 120 + Math.floor(idx / 2) * 26;
+            addFloatingText(fxX, Math.min(240, fxY), `✅ ${slotLabels[slot]}`, '#80d8ff', 16);
+          }
+        });
+
+        if (importedBgm && !this.muted) {
+          const mode = (typeof game !== 'undefined' && game.scene === 'PLAYING') ? 'PLAYING' : 'START';
+          this.startBgm(mode);
+        } else if (assigned.length > 0) {
+          this.playPop(620, 920, 0.1);
+        }
+      }
+
+      // ==========================================
+      // 背景音樂 BGM 控制（優先播放自訂 BGM，預設播放木琴+低音提琴輕爵士 BGM）
+      // ==========================================
+      startBgm(mode = 'PLAYING') {
+        this.bgmMode = mode;
+        this.stopBgm();
+        this.bgmPlaying = true;
+        if (this.muted) return;
+
+        const targetVol = mode === 'START' ? 0.24 : 0.40;
+        const ctx = this.ensureContext();
+
+        // 1. 若有解碼完成的自訂 BGM AudioBuffer
+        if (this.custom.bgm.buffer && ctx) {
+          const src = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          src.buffer = this.custom.bgm.buffer;
+          src.loop = true;
+          gain.gain.setValueAtTime(0.01, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(targetVol, ctx.currentTime + 0.25);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+          this.customBgmSource = src;
+          this.customBgmGain = gain;
+          return;
+        }
+
+        // 2. 若於本機 file:// 載入了 HTMLAudioElement BGM
+        if (this.custom.bgm.element) {
+          const el = this.custom.bgm.element;
+          el.loop = true;
+          el.volume = targetVol;
+          el.currentTime = 0;
+          el.play().catch(() => {});
+          return;
+        }
+
+        // 3. 內建高還原度「木琴 × 撥弦低音大提琴 × 輕爵士打擊」迴轉壽司 BGM 排程器
+        if (ctx) {
+          if (this.bgmBus) {
+            this.bgmBus.gain.setValueAtTime(targetVol, ctx.currentTime);
+          }
+          this._startProceduralBgm();
+        }
+      }
+
+      stopBgm() {
+        this.bgmPlaying = false;
+        if (this.bgmTimerId) {
+          clearInterval(this.bgmTimerId);
+          this.bgmTimerId = null;
+        }
+        if (this.customBgmSource) {
+          try {
+            this.customBgmSource.stop();
+            this.customBgmSource.disconnect();
+          } catch (e) {}
+          this.customBgmSource = null;
+          this.customBgmGain = null;
+        }
+        if (this.custom.bgm.element) {
+          try {
+            this.custom.bgm.element.pause();
+            this.custom.bgm.element.currentTime = 0;
+          } catch (e) {}
+        }
+      }
+
+      _startProceduralBgm() {
+        if (!this.ctx) return;
+        const stepDur = 60 / 138 / 2; // 138 BPM 八分音符基準
+        this.bgmStep = 0;
+        this.bgmNextNoteTime = this.ctx.currentTime + 0.04;
+
+        this.bgmTimerId = setInterval(() => {
+          if (!this.bgmPlaying || this.muted || !this.ctx) return;
+          while (this.bgmNextNoteTime < this.ctx.currentTime + 0.22) {
+            const swing = (this.bgmStep % 2 === 1) ? 0.022 : 0;
+            this._scheduleBgmStep(this.bgmStep % 64, this.bgmNextNoteTime + swing);
+            this.bgmNextNoteTime += stepDur;
+            this.bgmStep++;
+          }
+        }, 75);
+      }
+
+      _scheduleBgmStep(step, t) {
+        // Bb 大調俏皮木琴主旋律（64 步 = 8 小節完整循環）
+        const MARIMBA_MELODY = {
+          // 第 1–2 小節
+          0: [466.16, 0.16], 1: [523.25, 0.16], 2: [587.33, 0.18], 3: [523.25, 0.16],
+          4: [466.16, 0.28], 6: [392.00, 0.20],
+          8: [466.16, 0.16], 9: [523.25, 0.16], 10: [440.00, 0.30],
+          13: [349.23, 0.20], 14: [523.25, 0.16], 15: [587.33, 0.22],
+          // 第 3–4 小節（藍調經過音 + 清脆三角鐵收尾）
+          16: [440.00, 0.16], 17: [523.25, 0.16], 18: [440.00, 0.24],
+          20: [523.25, 0.16], 21: [622.25, 0.18], 22: [523.25, 0.16], 23: [440.00, 0.16],
+          24: [392.00, 0.18], 25: [349.23, 0.28], 28: [466.16, 0.26],
+          // 第 5–6 小節
+          32: [466.16, 0.16], 33: [523.25, 0.16], 34: [587.33, 0.18], 35: [698.46, 0.20],
+          36: [587.33, 0.26], 38: [523.25, 0.20],
+          40: [466.16, 0.16], 41: [523.25, 0.16], 42: [440.00, 0.26],
+          44: [349.23, 0.22], 46: [587.33, 0.16], 47: [698.46, 0.22],
+          // 第 7–8 小節（高音區輕快跳躍與轉折回扣）
+          48: [880.00, 0.15], 49: [880.00, 0.15], 50: [698.46, 0.18], 51: [587.33, 0.18],
+          52: [783.99, 0.16], 53: [698.46, 0.16], 54: [622.25, 0.16], 55: [523.25, 0.18],
+          56: [587.33, 0.16], 57: [523.25, 0.16], 58: [466.16, 0.28],
+          60: [698.46, 0.20], 62: [932.33, 0.30]
+        };
+
+        // 撥弦低音大提琴 Walking Bass
+        const BASS_LINE = {
+          0: 116.54, 2: 87.31, 4: 98.00, 6: 73.42,
+          8: 77.78, 10: 58.27, 12: 87.31, 14: 65.41,
+          16: 87.31, 18: 65.41, 20: 87.31, 22: 110.00,
+          24: 116.54, 26: 87.31, 28: 58.27, 30: 87.31,
+          32: 116.54, 34: 73.42, 36: 98.00, 38: 87.31,
+          40: 77.78, 42: 82.41, 44: 87.31, 46: 65.41,
+          48: 87.31, 50: 110.00, 52: 130.81, 54: 87.31,
+          56: 116.54, 58: 87.31, 60: 73.42, 62: 58.27
+        };
+
+        if (MARIMBA_MELODY[step]) {
+          const [freq, dur] = MARIMBA_MELODY[step];
+          this._playMarimba(freq, t, dur, 0.36);
+        }
+        if (BASS_LINE[step]) {
+          this._playUprightBass(BASS_LINE[step], t, 0.34, 0.38);
+        }
+
+        // 輕快沙鈴與木魚切分節奏
+        if (step % 2 === 0) {
+          this._playShaker(t, step % 4 === 0 ? 0.045 : 0.025);
+        }
+        if (step % 8 === 3 || step % 16 === 14) {
+          this._playWoodblock(t, 0.12);
+        }
+        // 樂句收尾清脆三角鐵「叮！」
+        if (step === 26 || step === 62) {
+          this._playTriangleChime(t, 0.16);
+        }
+      }
+
+      _playMarimba(freq, time, dur, vol) {
+        const dest = this.bgmBus || this.ctx.destination;
+        // 基音溫暖木質共鳴
+        const osc1 = this.ctx.createOscillator();
+        const gain1 = this.ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, time);
+        gain1.gain.setValueAtTime(0.001, time);
+        gain1.gain.linearRampToValueAtTime(vol, time + 0.005);
+        gain1.gain.exponentialRampToValueAtTime(0.001, time + dur);
+        osc1.connect(gain1);
+        gain1.connect(dest);
+        osc1.start(time);
+        osc1.stop(time + dur + 0.01);
+
+        // 四倍泛音琴槌敲擊瞬態
+        const osc2 = this.ctx.createOscillator();
+        const gain2 = this.ctx.createGain();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 4, time);
+        gain2.gain.setValueAtTime(vol * 0.28, time);
+        gain2.gain.exponentialRampToValueAtTime(0.001, time + 0.035);
+        osc2.connect(gain2);
+        gain2.connect(dest);
+        osc2.start(time);
+        osc2.stop(time + 0.04);
+      }
+
+      _playUprightBass(freq, time, dur, vol) {
+        const dest = this.bgmBus || this.ctx.destination;
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, time);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(340, time);
+        filter.frequency.exponentialRampToValueAtTime(140, time + dur);
+
+        gain.gain.setValueAtTime(0.001, time);
+        gain.gain.linearRampToValueAtTime(vol, time + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(dest);
+        osc.start(time);
+        osc.stop(time + dur + 0.01);
+      }
+
+      _playShaker(time, vol) {
+        const dest = this.bgmBus || this.ctx.destination;
+        const len = Math.floor(this.ctx.sampleRate * 0.035);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(6200, time);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(vol, time);
+        gain.gain.exponentialRampToValueAtTime(0.001, time + 0.035);
+
+        src.connect(hp);
+        hp.connect(gain);
+        gain.connect(dest);
+        src.start(time);
+      }
+
+      _playWoodblock(time, vol) {
+        const dest = this.bgmBus || this.ctx.destination;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(830, time);
+        osc.frequency.exponentialRampToValueAtTime(560, time + 0.045);
+        gain.gain.setValueAtTime(vol, time);
+        gain.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(time);
+        osc.stop(time + 0.055);
+      }
+
+      _playTriangleChime(time, vol) {
+        const dest = this.bgmBus || this.ctx.destination;
+        [3520, 5280].forEach((f, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, time);
+          gain.gain.setValueAtTime(vol * (i === 0 ? 1 : 0.45), time);
+          gain.gain.exponentialRampToValueAtTime(0.001, time + 0.42);
+          osc.connect(gain);
+          gain.connect(dest);
+          osc.start(time);
+          osc.stop(time + 0.44);
+        });
+      }
+
+      // 營業結束結算歡慶鐘聲
+      playFinishFanfare() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        [587.33, 783.99, 932.33, 1174.66].forEach((f, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, now + idx * 0.08);
+          gain.gain.setValueAtTime(0.22, now + idx * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.45);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.08);
+          osc.stop(now + idx * 0.08 + 0.46);
+        });
+      }
+
+      // 播放單發自訂音效（支援高頻連點重疊發聲不卡頓）
+      _playCustomOneShot(slot, volume = 0.85, playbackRate = 1.0) {
+        const entry = this.custom[slot];
+        if (!entry) return false;
+
+        if (entry.buffer && this.ctx) {
+          const src = this.ctx.createBufferSource();
+          const gain = this.ctx.createGain();
+          src.buffer = entry.buffer;
+          src.playbackRate.setValueAtTime(playbackRate, this.ctx.currentTime);
+          gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+          src.connect(gain);
+          gain.connect(this.ctx.destination);
+          src.start(0);
+          return true;
+        }
+
+        if (entry.element) {
+          try {
+            const clone = entry.element.cloneNode();
+            clone.volume = Math.min(1, volume);
+            clone.playbackRate = playbackRate;
+            clone.play().catch(() => {});
+            return true;
+          } catch (e) {}
+        }
+        return false;
+      }
+
+      // ==========================================
+      // 3 大核心遊戲音效 SFX：捏壽司 / 炙燒噴槍 / 顧客生氣離開
+      // ==========================================
+
+      // 【SFX 1：捏壽司】點擊醋飯或組裝壽司配料時觸發
+      playMakeSushi(step = 'rice') {
+        if (this.muted) return;
+        const rate = step === 'rice' ? 0.97 : 1.05;
+        if (this._playCustomOneShot('makeSushi', 0.88, rate)) return;
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        // 1. 手掌捏合醋飯米粒摩擦聲（帶通濾波短促顆粒感）
+        const noiseLen = Math.floor(this.ctx.sampleRate * 0.09);
+        const buf = this.ctx.createBuffer(1, noiseLen, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < noiseLen; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.sin((i / noiseLen) * Math.PI);
+        }
+        const nSrc = this.ctx.createBufferSource();
+        nSrc.buffer = buf;
+
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(step === 'rice' ? 1750 : 2150, now);
+        bp.Q.value = 1.4;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.28, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+        nSrc.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        nSrc.start(now);
+
+        // 2. 壽司職人輕拍定型溫潤彈性音
+        const patOsc = this.ctx.createOscillator();
+        const patGain = this.ctx.createGain();
+        patOsc.type = 'triangle';
+        const baseF = step === 'rice' ? 230 : 310;
+        const targetF = step === 'rice' ? 460 : 620;
+        patOsc.frequency.setValueAtTime(baseF, now + 0.015);
+        patOsc.frequency.exponentialRampToValueAtTime(targetF, now + 0.095);
+        patGain.gain.setValueAtTime(0.24, now + 0.015);
+        patGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        patOsc.connect(patGain);
+        patGain.connect(this.ctx.destination);
+        patOsc.start(now + 0.015);
+        patOsc.stop(now + 0.12);
+      }
+
+      // 【SFX 2：炙燒噴槍】按住噴槍炙燒鮭魚時觸發（支援自訂噴槍音效與平滑收火）
+      startTorchSizzle() {
+        if (this.muted) return;
+        if (this.torchNoiseNode || this.customTorchSource || this.customTorchEl) return;
+
+        // 優先使用自訂「炙燒噴槍」音檔
+        if (this.custom.torch.buffer && this.ctx) {
+          const now = this.ctx.currentTime;
+          const src = this.ctx.createBufferSource();
+          const gain = this.ctx.createGain();
+          src.buffer = this.custom.torch.buffer;
+          src.loop = this.custom.torch.buffer.duration < 1.05;
+          gain.gain.setValueAtTime(0.02, now);
+          gain.gain.linearRampToValueAtTime(0.92, now + 0.03);
+          src.connect(gain);
+          gain.connect(this.ctx.destination);
+          src.start(0);
+          this.customTorchSource = src;
+          this.customTorchGain = gain;
+          return;
+        }
+
+        if (this.custom.torch.element) {
+          const el = this.custom.torch.element;
+          el.loop = true;
+          el.currentTime = 0;
+          el.volume = 0.9;
+          el.play().catch(() => {});
+          this.customTorchEl = el;
+          return;
+        }
+
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const bufferSize = Math.floor(this.ctx.sampleRate * 1.5);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        // 點火瞬間高壓火舌噴發聲 (Ignition Whoosh)
+        const burstSrc = this.ctx.createBufferSource();
+        burstSrc.buffer = buffer;
+        const burstBp = this.ctx.createBiquadFilter();
+        burstBp.type = 'bandpass';
+        burstBp.frequency.setValueAtTime(1400, now);
+        burstBp.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+        const burstGain = this.ctx.createGain();
+        burstGain.gain.setValueAtTime(0.38, now);
+        burstGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        burstSrc.connect(burstBp);
+        burstBp.connect(burstGain);
+        burstGain.connect(this.ctx.destination);
+        burstSrc.start(now);
+        burstSrc.stop(now + 0.19);
+
+        // 持續噴射瓦斯火焰呼呼聲 + 鮭魚油脂滋滋聲
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        const roarFilter = this.ctx.createBiquadFilter();
+        roarFilter.type = 'lowpass';
+        roarFilter.frequency.setValueAtTime(480, now);
+        roarFilter.Q.value = 1.7;
+
+        const roarGain = this.ctx.createGain();
+        roarGain.gain.setValueAtTime(0.30, now);
+
+        const sizzleFilter = this.ctx.createBiquadFilter();
+        sizzleFilter.type = 'bandpass';
+        sizzleFilter.frequency.setValueAtTime(2750, now);
+        sizzleFilter.Q.value = 1.1;
+
+        const sizzleGain = this.ctx.createGain();
+        sizzleGain.gain.setValueAtTime(0.16, now);
+
+        const masterGain = this.ctx.createGain();
+        masterGain.gain.setValueAtTime(0.02, now);
+        masterGain.gain.exponentialRampToValueAtTime(1.0, now + 0.05);
+
+        noise.connect(roarFilter);
+        roarFilter.connect(roarGain);
+        roarGain.connect(masterGain);
+
+        noise.connect(sizzleFilter);
+        sizzleFilter.connect(sizzleGain);
+        sizzleGain.connect(masterGain);
+
+        masterGain.connect(this.ctx.destination);
+        noise.start(now);
+
+        this.torchNoiseNode = noise;
+        this.torchGainNode = masterGain;
+      }
+
+      stopTorchSizzle() {
+        if (this.customTorchSource) {
+          const src = this.customTorchSource;
+          const gain = this.customTorchGain;
+          this.customTorchSource = null;
+          this.customTorchGain = null;
+          try {
+            if (gain && this.ctx) {
+              const now = this.ctx.currentTime;
+              gain.gain.cancelScheduledValues(now);
+              gain.gain.setValueAtTime(gain.gain.value, now);
+              gain.gain.linearRampToValueAtTime(0.001, now + 0.045);
+              src.stop(now + 0.05);
+            } else {
+              src.stop();
+            }
+          } catch (e) {}
+        }
+
+        if (this.customTorchEl) {
+          try {
+            this.customTorchEl.pause();
+            this.customTorchEl.currentTime = 0;
+          } catch (e) {}
+          this.customTorchEl = null;
+        }
+
+        if (this.torchNoiseNode) {
+          try {
+            this.torchNoiseNode.stop();
+            this.torchNoiseNode.disconnect();
+          } catch (e) {}
+          this.torchNoiseNode = null;
+          this.torchGainNode = null;
+        }
+      }
+
+      // 【SFX 3：顧客生氣離開】顧客耐心耗盡憤怒離席時觸發
+      playAngry() {
+        if (this.muted) return;
+        if (this._playCustomOneShot('angry', 0.92, 1.0)) return;
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        // 1. 生氣拍桌清脆重擊瞬態（「啪！」）
+        const slapLen = Math.floor(this.ctx.sampleRate * 0.14);
+        const slapBuf = this.ctx.createBuffer(1, slapLen, this.ctx.sampleRate);
+        const sd = slapBuf.getChannelData(0);
+        for (let i = 0; i < slapLen; i++) {
+          sd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / slapLen, 2.6);
+        }
+        const slapSrc = this.ctx.createBufferSource();
+        slapSrc.buffer = slapBuf;
+        const slapBp = this.ctx.createBiquadFilter();
+        slapBp.type = 'bandpass';
+        slapBp.frequency.setValueAtTime(1150, now);
+        slapBp.Q.value = 0.85;
+        const slapGain = this.ctx.createGain();
+        slapGain.gain.setValueAtTime(0.45, now);
+        slapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        slapSrc.connect(slapBp);
+        slapBp.connect(slapGain);
+        slapGain.connect(this.ctx.destination);
+        slapSrc.start(now);
+
+        // 2. 不滿低沉嘆氣下滑音
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(225, now + 0.04);
+        osc.frequency.linearRampToValueAtTime(118, now + 0.38);
+        gain.gain.setValueAtTime(0.20, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + 0.04);
+        osc.stop(now + 0.39);
+      }
+
+      // 介面通用清脆啵聲
       playPop(freq = 520, endFreq = 760, duration = 0.08) {
         if (this.muted || !this.ctx) return;
         const now = this.ctx.currentTime;
@@ -869,7 +1712,6 @@
       playExpressWhoosh() {
         if (this.muted || !this.ctx) return;
         const now = this.ctx.currentTime;
-        // 滑音振盪器
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'sawtooth';
@@ -884,69 +1726,6 @@
         gain.connect(this.ctx.destination);
         osc.start(now);
         osc.stop(now + 0.35);
-      }
-
-      // 炙燒噴槍長按：雙頻合成「呼呼瓦斯噴射火焰聲 + 高頻油脂滋滋聲」
-      startTorchSizzle() {
-        if (this.muted || !this.ctx || this.torchNoiseNode) return;
-        const now = this.ctx.currentTime;
-        const bufferSize = Math.floor(this.ctx.sampleRate * 1.5);
-        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let i = 0; i < bufferSize; i++) {
-          data[i] = Math.random() * 2 - 1;
-        }
-
-        const noise = this.ctx.createBufferSource();
-        noise.buffer = buffer;
-        noise.loop = true;
-
-        // 1. 低中頻濾波：模擬瓦斯噴槍「呼呼——」噴射氣流聲
-        const roarFilter = this.ctx.createBiquadFilter();
-        roarFilter.type = 'lowpass';
-        roarFilter.frequency.setValueAtTime(460, now);
-        roarFilter.Q.value = 1.6;
-
-        const roarGain = this.ctx.createGain();
-        roarGain.gain.setValueAtTime(0.28, now);
-
-        // 2. 高頻帶通濾波：模擬鮭魚油脂受熱「滋滋——」焦香聲
-        const sizzleFilter = this.ctx.createBiquadFilter();
-        sizzleFilter.type = 'bandpass';
-        sizzleFilter.frequency.setValueAtTime(2600, now);
-        sizzleFilter.Q.value = 1.1;
-
-        const sizzleGain = this.ctx.createGain();
-        sizzleGain.gain.setValueAtTime(0.14, now);
-
-        const masterGain = this.ctx.createGain();
-        masterGain.gain.setValueAtTime(0.01, now);
-        masterGain.gain.exponentialRampToValueAtTime(1.0, now + 0.06);
-
-        noise.connect(roarFilter);
-        roarFilter.connect(roarGain);
-        roarGain.connect(masterGain);
-
-        noise.connect(sizzleFilter);
-        sizzleFilter.connect(sizzleGain);
-        sizzleGain.connect(masterGain);
-
-        masterGain.connect(this.ctx.destination);
-        noise.start();
-
-        this.torchNoiseNode = noise;
-        this.torchGainNode = masterGain;
-      }
-
-      stopTorchSizzle() {
-        if (this.torchNoiseNode) {
-          try {
-            this.torchNoiseNode.stop();
-            this.torchNoiseNode.disconnect();
-          } catch (e) {}
-          this.torchNoiseNode = null;
-          this.torchGainNode = null;
-        }
       }
 
       // 炙燒完成叮聲
@@ -995,23 +1774,6 @@
         this.playPop(420, 620, 0.09);
       }
 
-      // 顧客生氣離開或錯誤提示音
-      playAngry() {
-        if (this.muted || !this.ctx) return;
-        const now = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(210, now);
-        osc.frequency.linearRampToValueAtTime(125, now + 0.35);
-        gain.gain.setValueAtTime(0.2, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-        osc.connect(gain);
-        gain.connect(this.ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.35);
-      }
-
       // 銷毀變質壽司或丟棄備餐音效
       playTrash() {
         if (this.muted || !this.ctx) return;
@@ -1048,6 +1810,7 @@
     }
 
     const sound = new SoundManager();
+    sound.initDefaultAudioAssets();
 
     // ============================================================================
     // 3. 循環橢圓軌道幾何參數與路徑計算
@@ -1158,9 +1921,9 @@
       // 左側食材區按鈕
       rice: { x: 24, y: 458, w: 78, h: 62, id: 'rice', label: '醋飯', sub: '基底必備' },
       tamago: { x: 110, y: 458, w: 78, h: 62, id: 'tamago', label: '玉子燒', sub: '$10 紅盤' },
-      tuna: { x: 196, y: 458, w: 78, h: 62, id: 'tuna', label: '鮪魚', sub: '$20 銀盤' },
-      salmon: { x: 282, y: 458, w: 78, h: 62, id: 'salmon', label: '鮭魚', sub: '$30 金盤' },
-      torch: { x: 24, y: 528, w: 336, h: 54, id: 'torch', label: '炙燒噴槍（按住 1 秒升級炙燒鮭魚 $50）' },
+      tuna: { x: 196, y: 458, w: 78, h: 62, id: 'tuna', label: '吞拿魚', sub: '$20 銀盤' },
+      salmon: { x: 282, y: 458, w: 78, h: 62, id: 'salmon', label: '三文魚', sub: '$30 金盤' },
+      torch: { x: 24, y: 528, w: 336, h: 54, id: 'torch', label: '炙燒噴槍（按住 1 秒升級炙燒三文魚 $50）' },
 
       // 中央砧板重做按鈕（移至砧板左下角，騰出砧板右側空間給動態瓦斯噴槍）
       discardPrep: { x: 386, y: 542, w: 50, h: 32, id: 'discardPrep', label: '重做' },
@@ -1209,6 +1972,7 @@
       }));
 
       game.scene = 'PLAYING';
+      sound.startBgm('PLAYING');
     }
 
     // ============================================================================
@@ -1368,7 +2132,7 @@
       game.prep.searProgress = 0;
       game.prep.torchEnter = 0;
       game.prep.scaleAnim = 1.3;
-      sound.playPop(440, 660, 0.08);
+      sound.playMakeSushi('rice');
       spawnParticles(450, 514, '#ffffff', 8, 65);
     }
 
@@ -1386,7 +2150,7 @@
       game.prep.topping = toppingId;
       game.prep.searProgress = 0;
       game.prep.scaleAnim = 1.35;
-      sound.playPop(560, 860, 0.09);
+      sound.playMakeSushi('topping');
       const pColor = SUSHI_TYPES[toppingId].plateRim;
       spawnParticles(450, 508, pColor, 12, 80);
     }
@@ -1562,6 +2326,8 @@
       if (game.timeLeft <= 0) {
         game.timeLeft = 0;
         sound.stopTorchSizzle();
+        sound.stopBgm();
+        sound.playFinishFanfare();
         game.scene = 'RESULT';
         return;
       }
@@ -3417,8 +4183,8 @@
       ctx.fillText('🍙 壽司製作與炙燒噴槍：', 82, 240);
       ctx.fillStyle = '#4e342e';
       ctx.font = '13px sans-serif';
-      ctx.fillText('先點「醋飯」再點配料；放上鮭魚後按住「炙燒噴槍」1 秒，', 82, 261);
-      ctx.fillText('噴槍會滑出炙烤升級為高價黑盤「炙燒鮭魚 ($50)」！', 82, 280);
+      ctx.fillText('先點「醋飯」再點配料；放上三文魚後按住「炙燒噴槍」1 秒，', 82, 261);
+      ctx.fillText('噴槍會滑出炙烤升級為高價黑盤「炙燒三文魚 ($50)」！', 82, 280);
 
       ctx.fillStyle = '#1565c0';
       ctx.font = 'bold 15px sans-serif';
@@ -3471,7 +4237,8 @@
       ctx.fillStyle = '#4e342e';
       ctx.font = '13px sans-serif';
       ctx.fillText('顧客吃完後點擊桌上空盤收錢，5 秒內連續收盤獲額外小費！', 478, 391);
-      ctx.fillText('📱 支援手機雙指同時操作（左指炙燒、右指收盤出餐）！', 478, 412);
+      ctx.fillText('📱 遊戲由輕鬆誠全力支援（www.relaxshing.com）！', 478, 412);
+  
 
       // 開始營業大按鈕
       const sBtn = UI_BUTTONS.startBtn;
@@ -3732,10 +4499,10 @@
             activeSearPointerId = pointerId;
             sound.startTorchSizzle();
           } else if (game.prep.topping === 'seared_salmon') {
-            addFloatingText(450, 480, '已經是炙燒鮭魚囉！', '#ffe082', 16);
+            addFloatingText(450, 480, '已經是炙燒三文魚囉！', '#ffe082', 16);
             sound.playWarn();
           } else {
-            addFloatingText(200, 515, '需先組合「醋飯＋鮭魚」才能炙燒！', '#ff9e80', 16);
+            addFloatingText(200, 515, '需先組合「醋飯＋三文魚」才能炙燒！', '#ff9e80', 16);
             sound.playWarn();
           }
           return;
@@ -3807,6 +4574,7 @@
     window.addEventListener('blur', () => handlePointerUp('all'));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) handlePointerUp('all');
+      sound.handleVisibilityChange(document.hidden);
     });
 
     // 註冊手機多點觸控事件（支援左指按住炙燒、右指同時點擊收盤或出餐）
