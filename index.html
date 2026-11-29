@@ -12,13 +12,13 @@
 
 
        ========================================== -->
-  <meta name="description" content="雙層軌道 × 炙燒噴槍 × 90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
+  <meta name="description" content="90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
 
   <!-- Open Graph 標籤（WhatsApp / LINE / Facebook / iMessage 讀取） -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="極速迴轉！壽司大作戰" />
   <meta property="og:title" content="極速迴轉！壽司大作戰 | SUSHI EXPRESS" />
-  <meta property="og:description" content="雙層軌道 × 炙燒噴槍 × 90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
+  <meta property="og:description" content="90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
   <meta property="og:url" content="https://你的網域/" />
   <meta property="og:image" content="https://deardaddypig.github.io/sushi/cover.jpg" />
   <meta property="og:image:secure_url" content="https://deardaddypig.github.io/sushi/cover.jpg" />
@@ -30,7 +30,7 @@
   <!-- Twitter Card 大圖模式（讓 WhatsApp 電腦版 / Telegram / Discord 顯示滿版橫向大圖） -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="極速迴轉！壽司大作戰 | SUSHI EXPRESS" />
-  <meta name="twitter:description" content="雙層軌道 × 炙燒噴槍 × 90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
+  <meta name="twitter:description" content="90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
   <meta name="twitter:image" content="https://deardaddypig.github.io/sushi/cover.jpg" />
 
   <style>
@@ -1918,7 +1918,7 @@
       salmon: { x: 402, y: 700, w: 120, h: 68, id: 'salmon', label: '三文魚', sub: '$30 金盤' },
 
       // 炙燒噴槍長按條形按鈕
-      torch: { x: 18, y: 775, w: 504, h: 50, id: 'torch', label: '炙燒噴槍（按住 1 秒升級炙燒三文魚 $50）' },
+      torch: { x: 18, y: 775, w: 504, h: 50, id: 'torch', label: '炙燒噴槍（按住 1 秒完成）' },
 
       // 出餐按鈕區（放入循環軌道 + 對齊 1~4 號桌的特急直送鈕）
       sendBelt: { x: 18, y: 845, w: 504, h: 46, id: 'sendBelt', label: '放入循環軌道' },
@@ -2089,7 +2089,7 @@
       game.stars = Math.min(5.0, +(game.stars + customer.starGain).toFixed(2));
 
       if (customer.type === 'critic') {
-        addFloatingText(seat.x, seat.y - 30, `評論家大好評! ★+${customer.starGain}`, '#ffda44', 18);
+        addFloatingText(seat.x, seat.y - 30, `大好評! ★+${customer.starGain}`, '#ffda44', 18);
         spawnParticles(seat.x, seat.y - 10, '#ffe066', 18, 120);
       } else {
         const diff = +(game.stars - oldStars).toFixed(2);
@@ -2115,7 +2115,7 @@
     // ============================================================================
     function clickRice() {
       if (game.prep.hasRice) {
-        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '盤上已有醋飯囉！', '#ffe082', 16);
+        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '盤上已有醋飯！', '#ffe082', 16);
         sound.playWarn();
         return;
       }
@@ -2130,7 +2130,7 @@
 
     function clickTopping(toppingId) {
       if (!game.prep.hasRice) {
-        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '請先點擊放入「醋飯」！', '#ff9e80', 17);
+        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '先點擊「醋飯」！', '#ff9e80', 17);
         sound.playWarn();
         return;
       }
@@ -2162,12 +2162,12 @@
     // 將完成的壽司放入下層循環軌道
     function sendToBelt() {
       if (!game.prep.hasRice || !game.prep.topping) {
-        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '請先完成壽司組合（醋飯＋配料）！', '#ff9e80', 16);
+        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '先完成壽司組合（醋飯＋配料）！', '#ff9e80', 16);
         sound.playWarn();
         return;
       }
       if (game.beltPlates.length >= BELT_MAX_PLATES) {
-        addFloatingText(270, 495, `循環軌道已滿(${BELT_MAX_PLATES}盤)！請先清理變質壽司`, '#ff6b6b', 16);
+        addFloatingText(270, 495, `軌道已滿(${BELT_MAX_PLATES}盤)！請先清理變質壽司`, '#ff6b6b', 16);
         sound.playWarn();
         return;
       }
@@ -2208,7 +2208,7 @@
     // 將完成的壽司透過「上層特急軌道」直送指定桌號
     function sendExpress(seatIdx) {
       if (!game.prep.hasRice || !game.prep.topping) {
-        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '請先完成壽司組合再發射特急！', '#ff9e80', 16);
+        addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '先完成壽司再發射特急！', '#ff9e80', 16);
         sound.playWarn();
         return;
       }
@@ -2305,7 +2305,7 @@
       game.money -= 10;
       sound.playTrash();
       spawnParticles(px, py, '#9575cd', 14, 85);
-      addFloatingText(px, py - 12, '-$10 清潔費', '#ff6b6b', 19);
+      addFloatingText(px, py - 12, '-$10 ', '#ff6b6b', 19);
     }
 
     // ============================================================================
@@ -2404,7 +2404,7 @@
             spawnParticles(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 8, '#ffe082', 22, 135);
             spawnParticles(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 8, '#ff9100', 10, 95);
             for (let s = 0; s < 4; s++) spawnSmokePuff(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 20);
-            addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 46, '✨ 炙燒完成! ($50) ✨', '#ffea00', 20);
+            addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 46, '✨ 炙燒完成! ✨', '#ffea00', 20);
           }
         } else {
           game.prep.isSearing = false;
@@ -2462,7 +2462,7 @@
               // 耐心耗盡，顧客生氣離開並扣除星級評價
               sound.playAngry();
               game.stars = Math.max(1.0, +(game.stars - cust.starPenalty).toFixed(2));
-              addFloatingText(seat.x, seat.y - 24, `久候生氣離開! ★-${cust.starPenalty}`, '#ff5252', 17);
+              addFloatingText(seat.x, seat.y - 24, `等太耐離開! ★-${cust.starPenalty}`, '#ff5252', 17);
               spawnParticles(seat.x, seat.y, '#ff5252', 12, 95);
 
               // 若有正在飛往此座位的特急列車則直接折返
@@ -2497,7 +2497,7 @@
         if (plate.laps >= SPOIL_LAPS && !plate.spoiled) {
           plate.spoiled = true;
           const pt = getBeltPoint(plate.u);
-          addFloatingText(pt.x, pt.y - 18, '壽司乾掉發臭了!', '#ce93d8', 15);
+          addFloatingText(pt.x, pt.y - 18, '壽司發臭了!', '#ce93d8', 15);
         }
 
         // 若未變質且位於上排軌道（顧客前方），檢查是否有顧客想拿取
@@ -2561,7 +2561,7 @@
             ) {
               feedCustomer(seat, seat.customer, tr.sushiId);
               const arriveX = Math.max(85, Math.min(LOGICAL_WIDTH - 85, seat.x));
-              addFloatingText(arriveX, tr.y - 18, '⚡特急新鮮送達!', '#4fc3f7', 15);
+              addFloatingText(arriveX, tr.y - 18, '⚡特急送達!', '#4fc3f7', 15);
             }
             tr.returning = true;
             tr.pauseTimer = 0.16;
@@ -3769,13 +3769,13 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `⟳ 下層順時針循環軌道（容量 ${game.beltPlates.length}/${BELT_MAX_PLATES} 盤）`,
+        `⟳ 迴轉軌道（容量 ${game.beltPlates.length}/${BELT_MAX_PLATES} 盤）`,
         BELT_GEOM.centerX,
         cy - 8
       );
       ctx.font = 'bold 11px sans-serif';
       ctx.fillStyle = (assets.loadedFlags.bg && assets.bg) ? '#ffe0b2' : '#6d4c41';
-      ctx.fillText('滿 3 圈變黑發臭需點擊銷毀 (-$10)', BELT_GEOM.centerX, cy + 9);
+      ctx.fillText('滿 3 圈變壞需點擊銷毀 (-$10)', BELT_GEOM.centerX, cy + 9);
 
       // 繪製循環軌道上的所有壽司盤
       for (const plate of game.beltPlates) {
@@ -3868,7 +3868,7 @@
         ctx.font = 'bold 15px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('👇 請先點擊下方「醋飯」開始捏壽司', 284, prepSushiY);
+        ctx.fillText('👇 點擊下方「醋飯」開始捏壽司', 284, prepSushiY);
       } else {
         drawSushiPlate(prepSushiX, prepSushiY, {
           sushiId: game.prep.topping,
@@ -3933,7 +3933,7 @@
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText('【1. 點擊食材組裝：先放醋飯 → 再選配料】', 20, 694);
+      ctx.fillText('【1. 點擊食材：先放醋飯 → 再選配料】', 20, 694);
 
       const ingButtons = [
         { btn: UI_BUTTONS.rice, sushiKey: 'rice', bg: '#f0f8ff', border: '#1e88e5', swatch: '#eceff1' },
@@ -4005,7 +4005,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        game.prep.isSearing ? '🔥 炙燒噴射中... 請持續按住！' : `🔥 ${tBtn.label}`,
+        game.prep.isSearing ? '🔥 炙燒中... 請持續按住！' : `🔥 ${tBtn.label}`,
         tBtn.x + tBtn.w / 2,
         tBtn.y + tBtn.h / 2
       );
@@ -4017,7 +4017,7 @@
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText('【2. 選擇出餐軌道：循環備餐 或 特急精準直送】', 20, 840);
+      ctx.fillText('【2. 選擇出餐軌道：迴轉 或 特急直送】', 20, 840);
 
       const sushiReady = Boolean(game.prep.hasRice && game.prep.topping);
 
@@ -4034,7 +4034,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        `⟳ 放入下層循環軌道 (${game.beltPlates.length}/${BELT_MAX_PLATES})`,
+        `⟳ 放入迴轉軌道 (${game.beltPlates.length}/${BELT_MAX_PLATES})`,
         sbBtn.x + sbBtn.w / 2,
         sbBtn.y + sbBtn.h / 2
       );
@@ -4066,7 +4066,7 @@
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚡特急直送', eb.x + eb.w / 2, eb.y + 18);
+        ctx.fillText('⚡直送', eb.x + eb.w / 2, eb.y + 18);
         ctx.font = 'bold 15px sans-serif';
         ctx.fillText(eb.label, eb.x + eb.w / 2, eb.y + 37);
       }
@@ -4161,7 +4161,7 @@
       ctx.fillStyle = '#4e342e';
       ctx.font = '13.5px sans-serif';
       ctx.fillText('先點「醋飯」再選配料；放上三文魚後按住「炙燒噴槍」1 秒，', 46, 370);
-      ctx.fillText('噴槍會滑出炙烤升級為黑盤「炙燒三文魚 ($50)」！', 46, 390);
+      ctx.fillText('炙烤升級為黑盤 ($50)！', 46, 390);
 
       // 2. 三大特色顧客
       ctx.fillStyle = '#1565c0';
@@ -4198,16 +4198,16 @@
       ctx.fillText('🚄 雙層軌道策略：', 46, 602);
       ctx.fillStyle = '#4e342e';
       ctx.font = '13.5px sans-serif';
-      ctx.fillText('• 下層循環軌道：順時針巡迴全場，可提前備餐。', 46, 624);
-      ctx.fillText('• 上層特急軌道：指定 1～4 號桌高速精準直送（0圈最新鮮）！', 46, 645);
+      ctx.fillText('• 迴轉軌道：順時針巡迴全場。', 46, 624);
+      ctx.fillText('• 特急直送：指定 1～4 號桌高速精準直送！', 46, 645);
 
       // 4. 3 圈乾掉懲罰
       ctx.fillStyle = '#6a1b9a';
       ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('💀 3 圈乾掉懲罰：', 46, 679);
+      ctx.fillText('💀 3 圈壞掉懲罰：', 46, 679);
       ctx.fillStyle = '#4e342e';
       ctx.font = '13.5px sans-serif';
-      ctx.fillText('下層循環超過 3 圈會變黑發臭，必須點擊銷毀 (-$10)。', 46, 701);
+      ctx.fillText('超過 3 圈會變黑發臭，必須點擊銷毀 (-$10)。', 46, 701);
 
       // 5. 收盤與連擊
       ctx.fillStyle = '#e65100';
@@ -4479,10 +4479,10 @@
             activeSearPointerId = pointerId;
             sound.startTorchSizzle();
           } else if (game.prep.topping === 'seared_salmon') {
-            addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '已經是炙燒三文魚囉！', '#ffe082', 16);
+            addFloatingText(PREP_STAGE.sushiX, PREP_STAGE.sushiY - 28, '已經是炙燒三文魚！', '#ffe082', 16);
             sound.playWarn();
           } else {
-            addFloatingText(270, 756, '需先組合「醋飯＋三文魚」才能炙燒！', '#ff9e80', 16);
+            addFloatingText(270, 756, '「醋飯＋三文魚」才能炙燒！', '#ff9e80', 16);
             sound.playWarn();
           }
           return;
