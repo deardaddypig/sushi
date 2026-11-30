@@ -19,7 +19,7 @@
   <meta property="og:site_name" content="極速迴轉！壽司大作戰" />
   <meta property="og:title" content="極速迴轉！壽司大作戰 | SUSHI EXPRESS" />
   <meta property="og:description" content="90 秒極速迴轉壽司模擬經營挑戰！立即點擊開始營業！" />
-  <meta property="og:url" content="https://你的網域/" />
+  <meta property="og:url" content="https://deardaddypig.github.io/sushi/" />
   <meta property="og:image" content="https://deardaddypig.github.io/sushi/cover.jpg" />
   <meta property="og:image:secure_url" content="https://deardaddypig.github.io/sushi/cover.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
@@ -785,6 +785,175 @@
         starPenalty: 0.60
       }
     };
+
+    // ============================================================================
+    // 1-B. 五大關卡設定與商店升級項目
+    //      ★ 想調整遊戲難度？只需修改下面 LEVELS（關卡）與 UPGRADES（升級價錢）的數字 ★
+    // ============================================================================
+    const TOTAL_LEVELS = 5;
+    const INTRO_TIME = 2.6;                                  // 每關開場說明畫面秒數
+    const SEAR_TIMES = [1.0, 0.85, 0.7, 0.55];               // 「強力噴槍」各等級的炙燒秒數
+    const AUTO_COLLECT_DELAYS = [Infinity, 4.0, 2.5, 1.2];   // 「自動收盤機器人」各等級的等待秒數
+    const fmtNum = n => String(+n.toFixed(2));
+
+    // duration：基本營業秒數｜target：過關所需營業額｜spawnMul：客人出現間隔倍率（越小越多人）
+    // patienceMul：顧客耐心倍率｜customerWeights：顧客類型機率｜sushiWeights：[玉子燒, 吞拿魚, 三文魚, 炙燒三文魚] 點餐機率
+    const LEVELS = [
+      {
+        name: '開幕試營業', desc: '客人很有耐心，只點基本款壽司',
+        duration: 60, target: 90, spawnMul: 1.15, patienceMul: 1.25,
+        customerWeights: { normal: 0.85, bigEater: 0.15, critic: 0 },
+        sushiWeights: [0.40, 0.40, 0.20, 0]
+      },
+      {
+        name: '街坊熟客日', desc: '開始有炙燒三文魚訂單，偶爾有評論家',
+        duration: 70, target: 160, spawnMul: 1.0, patienceMul: 1.1,
+        customerWeights: { normal: 0.70, bigEater: 0.20, critic: 0.10 },
+        sushiWeights: [0.30, 0.30, 0.25, 0.15]
+      },
+      {
+        name: '週末人潮', desc: '客人變多了，耐心也變少了',
+        duration: 75, target: 250, spawnMul: 0.9, patienceMul: 1.0,
+        customerWeights: { normal: 0.56, bigEater: 0.22, critic: 0.22 },
+        sushiWeights: [0.26, 0.28, 0.26, 0.20]
+      },
+      {
+        name: '美食節', desc: '大胃王與炙燒訂單暴增！',
+        duration: 80, target: 360, spawnMul: 0.8, patienceMul: 0.92,
+        customerWeights: { normal: 0.45, bigEater: 0.32, critic: 0.23 },
+        sushiWeights: [0.20, 0.24, 0.28, 0.28]
+      },
+      {
+        name: '米芝蓮評審日', desc: '評論家雲集，又挑剔又沒耐性',
+        duration: 90, target: 500, spawnMul: 0.72, patienceMul: 0.85,
+        customerWeights: { normal: 0.30, bigEater: 0.30, critic: 0.40 },
+        sushiWeights: [0.15, 0.20, 0.30, 0.35]
+      }
+    ];
+
+    // costs：每一級的價錢（陣列長度 = 最高等級）｜desc(lv)：該等級的效果說明（lv=0 為尚未升級）
+    const UPGRADES = [
+      { id: 'price', icon: '🍣', name: '高級食材', max: 5, costs: [60, 100, 150, 220, 300],
+        desc: lv => `所有壽司售價 +${lv * 8}%` },
+      { id: 'torch', icon: '🔥', name: '強力噴槍', max: 3, costs: [50, 90, 150],
+        desc: lv => `炙燒只需 ${fmtNum(SEAR_TIMES[lv])} 秒` },
+      { id: 'time', icon: '⏰', name: '延長營業', max: 4, costs: [60, 100, 150, 220],
+        desc: lv => `每關營業時間 +${lv * 6} 秒` },
+      { id: 'patience', icon: '🛋️', name: '舒適座椅', max: 5, costs: [50, 80, 120, 170, 230],
+        desc: lv => `顧客耐心 +${lv * 10}%` },
+      { id: 'fresh', icon: '❄️', name: '冷藏軌道', max: 3, costs: [60, 110, 170],
+        desc: lv => `${3 + lv} 圈才變壞・評論家接受 <${fmtNum(1 + lv * 0.5)} 圈` },
+      { id: 'combo', icon: '✨', name: '連擊大師', max: 3, costs: [60, 100, 150],
+        desc: lv => `Combo 時限 ${5 + lv} 秒・小費 +${lv * 30}%` },
+      { id: 'auto', icon: '🤖', name: '收盤機器人', max: 3, costs: [120, 200, 300],
+        desc: lv => lv === 0 ? '尚未啟用' : `空盤 ${fmtNum(AUTO_COLLECT_DELAYS[lv])} 秒後自動收盤` }
+    ];
+
+    // ============================================================================
+    // 1-C. 每日挑戰、個人排行榜（存在本機瀏覽器）與成績分享
+    // ============================================================================
+    const GAME_SHARE_URL_FALLBACK = 'https://deardaddypig.github.io/sushi/'; // 分享文字使用的遊戲網址（在網站上開啟時會自動改用實際網址）
+    const STORE_KEY = 'sushiExpress.v1';
+    const DAILY_DURATION = 90;
+    // 每日挑戰評級門檻（得分 = 營業額 + 星級×20 + 最高連擊×5）
+    const DAILY_GRADES = [
+      { grade: 'S', min: 700 },
+      { grade: 'A', min: 400 },
+      { grade: 'B', min: 200 },
+      { grade: 'C', min: 0 }
+    ];
+    const GRADE_COLORS = { S: '#d84315', A: '#ef6c00', B: '#2e7d32', C: '#546e7a' };
+
+    // 每日「今日特色」：依日期輪替，同一天所有玩家拿到同一組題目
+    const DAILY_MODS = [
+      { name: '午餐尖峰', desc: '客人一波波湧進來，上菜要快！', spawnMul: 0.68, patienceMul: 0.95,
+        customerWeights: { normal: 0.60, bigEater: 0.25, critic: 0.15 }, sushiWeights: [0.26, 0.28, 0.26, 0.20] },
+      { name: '評論家日', desc: '挑剔的美食評論家特別多', spawnMul: 0.9, patienceMul: 0.9,
+        customerWeights: { normal: 0.40, bigEater: 0.15, critic: 0.45 }, sushiWeights: [0.20, 0.25, 0.30, 0.25] },
+      { name: '大胃王日', desc: '連吃 3 盤的大胃王大批來襲', spawnMul: 1.0, patienceMul: 1.05,
+        customerWeights: { normal: 0.40, bigEater: 0.50, critic: 0.10 }, sushiWeights: [0.25, 0.30, 0.30, 0.15] },
+      { name: '炙燒狂熱', desc: '大家都想吃炙燒三文魚', spawnMul: 0.85, patienceMul: 1.0,
+        customerWeights: { normal: 0.55, bigEater: 0.25, critic: 0.20 }, sushiWeights: [0.10, 0.15, 0.25, 0.50] },
+      { name: '悠閒午後', desc: '客人很有耐心，衝高分的好機會', spawnMul: 1.15, patienceMul: 1.3,
+        customerWeights: { normal: 0.50, bigEater: 0.30, critic: 0.20 }, sushiWeights: [0.25, 0.28, 0.27, 0.20] },
+      { name: '全客滿座', desc: '什麼客人都有，考驗全面實力', spawnMul: 0.8, patienceMul: 0.95,
+        customerWeights: { normal: 0.40, bigEater: 0.30, critic: 0.30 }, sushiWeights: [0.18, 0.24, 0.28, 0.30] }
+    ];
+
+    function hashStr(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    }
+    // 可指定種子的亂數產生器（同種子 → 同序列），讓每日挑戰人人題目相同
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function getTodayKey(d = new Date()) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    function dateKeyOffset(key, delta) {
+      const [y, m, d] = key.split('-').map(Number);
+      return getTodayKey(new Date(y, m - 1, d + delta));
+    }
+    function getDailySpec(key) {
+      const [y, m, d] = key.split('-').map(Number);
+      const dayNo = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+      const mod = DAILY_MODS[((dayNo % DAILY_MODS.length) + DAILY_MODS.length) % DAILY_MODS.length];
+      return Object.assign({ duration: DAILY_DURATION, target: 0 }, mod, { key, seed: hashStr('sushi-express:' + key) });
+    }
+    function calcDailyScore(money, stars, maxCombo) {
+      return Math.max(0, Math.round(money)) + Math.round(stars * 20) + maxCombo * 5;
+    }
+    function getDailyGrade(score) {
+      for (const g of DAILY_GRADES) if (score >= g.min) return g.grade;
+      return 'C';
+    }
+
+    // ----- 本機存檔（localStorage 不可用時退回記憶體，不會報錯）-----
+    let memStore = null;
+    function loadStore() {
+      let st = null;
+      try {
+        const raw = localStorage.getItem(STORE_KEY);
+        if (raw) st = JSON.parse(raw);
+      } catch (e) {}
+      if (!st || typeof st !== 'object') st = memStore || {};
+      if (!st.daily || typeof st.daily !== 'object') st.daily = {};
+      if (!('campaignBest' in st)) st.campaignBest = null;
+      return st;
+    }
+    const store = loadStore();
+    function saveStore() {
+      memStore = store;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+    }
+    // 連續挑戰天數（今天還沒玩的話，從昨天往回算）
+    function getDailyStreak() {
+      const today = getTodayKey();
+      let k = store.daily[today] ? today : dateKeyOffset(today, -1);
+      let n = 0;
+      while (store.daily[k]) { n++; k = dateKeyOffset(k, -1); }
+      return n;
+    }
+    function getDailyTop(n = 5) {
+      return Object.keys(store.daily)
+        .map(key => Object.assign({ key }, store.daily[key]))
+        .sort((a, b) => (b.score - a.score) || (a.key < b.key ? 1 : -1))
+        .slice(0, n);
+    }
 
     // ============================================================================
     // 2. 音樂與音效管理器（支援外部 BGM + 3 大自訂 SFX 載入／拖曳匯入，並內建木琴爵士 BGM 與擬真音效）
@@ -1867,7 +2036,7 @@
     const PREP_STAGE = { x: 18, y: 560, w: 504, h: 118, sushiX: 250, sushiY: 618 };
 
     const game = {
-      scene: 'START', // 'START' | 'PLAYING' | 'RESULT'
+      scene: 'START', // 'START' | 'PLAYING' | 'SHOP' | 'LEVEL_FAIL' | 'RESULT'(五關全破總結算) | 'DAILY_RESULT'
       money: 0,
       stars: 3.0,
       timeLeft: GAME_DURATION,
@@ -1876,6 +2045,26 @@
       comboTimer: 0,
       servedCustomers: 0,
       beltOffset: 0,
+
+      // ===== 關卡 / 商店 / 升級 狀態 =====
+      level: 1,             // 目前關卡 (1 ~ TOTAL_LEVELS)
+      wallet: 0,            // 可用於商店的資金
+      totalMoney: 0,        // 已過關卡累計營業額
+      totalServed: 0,       // 已過關卡累計服務顧客數
+      runMaxCombo: 0,       // 全程最高連擊
+      upgrades: {},         // { price: 0, torch: 0, ... } 各升級等級
+      levelDuration: 60,
+      introTimer: 0,        // 開場說明倒數
+      targetReached: false, // 本關是否已達標（只提示一次）
+      levelReport: null,    // 最近一關的結算資料
+      failCounts: {},       // 各關連續失敗次數（每次失敗目標 -10%，最多 -30%）
+      mode: 'campaign',     // 'campaign' 五關闖關 | 'daily' 每日挑戰
+      dailySpec: null,      // 今日挑戰設定（含日期與固定種子）
+      dailyReport: null,    // 最近一次每日挑戰的結算
+      finalReport: null,    // 五關全破的結算
+      shareFile: null,      // 預先產生好的成績圖片（分享時直接使用）
+      shopFrom: 'pass',     // 'pass' 過關進商店 | 'fail' 失敗後進商店
+      shopFlash: { id: null, t: 0 },
 
       // 4 個座位陣列（存放顧客物件與桌面上待回收的空盤堆）
       seats: [],
@@ -1905,8 +2094,19 @@
     // UI 按鈕區域定義（邏輯座標 540x960，備餐砧板置於按鈕上方，手指操作不遮擋畫面）
     const UI_BUTTONS = {
       mute: { x: 490, y: 8, w: 38, h: 34, id: 'mute' },
-      startBtn: { x: 110, y: 816, w: 320, h: 66, id: 'startBtn' },
-      restartBtn: { x: 110, y: 786, w: 320, h: 64, id: 'restartBtn' },
+      startBtn: { x: 24, y: 816, w: 236, h: 66, id: 'startBtn' },
+      dailyBtn: { x: 280, y: 816, w: 236, h: 66, id: 'dailyBtn' },
+      restartBtn: { x: 40, y: 786, w: 230, h: 64, id: 'restartBtn' },
+      homeBtn: { x: 280, y: 786, w: 220, h: 64, id: 'homeBtn' },
+      resultShare: { x: 40, y: 704, w: 226, h: 52, id: 'resultShare' },
+      resultCopy: { x: 274, y: 704, w: 226, h: 52, id: 'resultCopy' },
+      dailyShare: { x: 40, y: 692, w: 226, h: 52, id: 'dailyShare' },
+      dailyCopy: { x: 274, y: 692, w: 226, h: 52, id: 'dailyCopy' },
+      dailyRetry: { x: 40, y: 762, w: 226, h: 56, id: 'dailyRetry' },
+      dailyHome: { x: 274, y: 762, w: 226, h: 56, id: 'dailyHome' },
+      shopNext: { x: 110, y: 804, w: 320, h: 66, id: 'shopNext' },
+      failRetry: { x: 110, y: 690, w: 320, h: 64, id: 'failRetry' },
+      failShop: { x: 110, y: 770, w: 320, h: 58, id: 'failShop' },
 
       // 砧板左側重做按鈕（右側空間完整留給瓦斯噴槍動畫）
       discardPrep: { x: 30, y: 598, w: 68, h: 44, id: 'discardPrep', label: '重做' },
@@ -1928,21 +2128,99 @@
       express4: { x: 402, y: 897, w: 120, h: 52, id: 'express_3', seatIdx: 3, label: '4號桌' }
     };
 
-    // 初始化或重置整場遊戲
+    // ----- 升級效果換算（全部集中在這裡，方便日後調整）-----
+    function upLv(id) {
+      return (game.upgrades && game.upgrades[id]) || 0;
+    }
+    function currentLevelSpec() {
+      if (game.mode === 'daily' && game.dailySpec) return game.dailySpec;
+      return LEVELS[Math.max(0, Math.min(TOTAL_LEVELS, game.level) - 1)];
+    }
+    function getSushiPrice(id) { return Math.round(SUSHI_TYPES[id].price * (1 + 0.08 * upLv('price'))); }
+    function getSearTime() { return SEAR_TIMES[upLv('torch')]; }
+    function getExtraTime() { return 6 * upLv('time'); }
+    function getPatienceMult() { return (1 + 0.1 * upLv('patience')) * currentLevelSpec().patienceMul; }
+    function getSpoilLaps() { return SPOIL_LAPS + upLv('fresh'); }
+    function getCriticFreshLaps() { return 1 + 0.5 * upLv('fresh'); }
+    function getComboWindow() { return COMBO_WINDOW + upLv('combo'); }
+    function getTipMult() { return 1 + 0.3 * upLv('combo'); }
+    function getAutoDelay() { return AUTO_COLLECT_DELAYS[upLv('auto')]; }
+    function getSpawnMul() { return currentLevelSpec().spawnMul; }
+    // 目標金額：同一關連續失敗會自動減免（每次 -10%，最多 -30%），避免新手卡關
+    function getFailDiscount(no = game.level) { if (game.mode === 'daily') return 0; return 0.1 * Math.min(3, (game.failCounts && game.failCounts[no]) || 0); }
+    function getLevelTarget(no = game.level) {
+      const base = LEVELS[Math.max(0, Math.min(TOTAL_LEVELS, no) - 1)].target;
+      return Math.round(base * (1 - getFailDiscount(no)) / 5) * 5;
+    }
+
+    // 價錢 / 噴槍秒數改變時，同步更新按鈕上的文字
+    function refreshUpgradeLabels() {
+      UI_BUTTONS.tamago.sub = `$${getSushiPrice('tamago')} 紅盤`;
+      UI_BUTTONS.tuna.sub = `$${getSushiPrice('tuna')} 銀盤`;
+      UI_BUTTONS.salmon.sub = `$${getSushiPrice('salmon')} 金盤`;
+      UI_BUTTONS.torch.label = `炙燒噴槍（按住 ${fmtNum(getSearTime())} 秒完成）`;
+    }
+
+    // 開始全新一輪遊戲（第 1 關、清空升級與資金）
     function resetGame() {
+      game.mode = 'campaign';
+      game.dailySpec = null;
+      game.level = 1;
+      game.wallet = 0;
+      game.totalMoney = 0;
+      game.totalServed = 0;
+      game.runMaxCombo = 0;
+      game.levelReport = null;
+      game.failCounts = {};
+      game.upgrades = {};
+      UPGRADES.forEach(u => { game.upgrades[u.id] = 0; });
+      startLevel();
+    }
+
+    // 開始今日的每日挑戰（不使用升級，人人同題，公平競技）
+    function startDaily(key = getTodayKey()) {
+      game.mode = 'daily';
+      game.dailySpec = getDailySpec(key);
+      game.level = 1;
+      game.wallet = 0;
+      game.totalMoney = 0;
+      game.totalServed = 0;
+      game.runMaxCombo = 0;
+      game.levelReport = null;
+      game.failCounts = {};
+      game.upgrades = {};
+      UPGRADES.forEach(u => { game.upgrades[u.id] = 0; });
+      startLevel();
+    }
+
+    function goHome() {
+      sound.stopTorchSizzle();
+      sound.stopBgm();
+      game.particles = [];
+      game.smokePuffs = [];
+      game.floatingTexts = [];
+      game.scene = 'START';
+    }
+
+    // 開始（或重新挑戰）目前這一關
+    function startLevel() {
       game.money = 0;
       game.stars = 3.0;
-      game.timeLeft = GAME_DURATION;
+      game.levelDuration = currentLevelSpec().duration + getExtraTime();
+      game.timeLeft = game.levelDuration;
       game.combo = 0;
       game.maxCombo = 0;
       game.comboTimer = 0;
       game.servedCustomers = 0;
+      game.targetReached = false;
+      game.introTimer = INTRO_TIME;
       game.beltPlates = [];
       game.expressTrains = [];
       game.particles = [];
       game.smokePuffs = [];
       game.floatingTexts = [];
       sound.stopTorchSizzle();
+      refreshUpgradeLabels();
 
       game.prep = {
         hasRice: false,
@@ -1959,12 +2237,448 @@
         x: x,
         y: 244,
         customer: null,
-        emptyPlates: null, // { sushiId, count, isBigEaterBonus, scaleAnim, pulse }
-        spawnCooldown: 0.6 + idx * 0.9
+        emptyPlates: null, // { sushiId, count, isBigEaterBonus, scaleAnim, pulse, age }
+        rand: game.mode === 'daily' ? mulberry32(game.dailySpec.seed + idx * 7919) : Math.random,
+        spawnCooldown: (0.6 + idx * 0.9) * getSpawnMul()
       }));
 
       game.scene = 'PLAYING';
       sound.startBgm('PLAYING');
+    }
+
+    // 本關營業結束：結算、判定過關 / 失敗
+    function finishLevel() {
+      sound.stopTorchSizzle();
+      sound.stopBgm();
+
+      // 營業結束時桌上還沒收的空盤自動結帳（不含 Combo 小費）
+      let settled = 0;
+      for (const seat of game.seats) {
+        if (seat.emptyPlates) {
+          const amt = getOrderAmount(seat.emptyPlates);
+          settled += amt;
+          game.money += amt;
+          seat.emptyPlates = null;
+        }
+      }
+
+      if (game.mode === 'daily') {
+        finishDaily();
+        return;
+      }
+
+      const lv = currentLevelSpec();
+      const earned = Math.max(0, game.money);
+      const levelTarget = getLevelTarget();
+      const passed = game.money >= levelTarget;
+      const starBonus = passed ? Math.round(game.stars * 10) : 0;
+      const consolation = passed ? 0 : Math.floor(earned * 0.5); // 失敗給一半安慰獎金，方便升級後再挑戰
+
+      game.runMaxCombo = Math.max(game.runMaxCombo, game.maxCombo);
+      game.levelReport = {
+        level: game.level,
+        name: lv.name,
+        target: levelTarget,
+        money: game.money,
+        passed,
+        starBonus,
+        consolation,
+        settled,
+        stars: game.stars,
+        served: game.servedCustomers,
+        maxCombo: game.maxCombo
+      };
+
+      game.particles = [];
+      game.smokePuffs = [];
+      game.floatingTexts = [];
+
+      if (passed) {
+        game.totalMoney += earned;
+        game.totalServed += game.servedCustomers;
+        game.wallet += earned + starBonus;
+        sound.playFinishFanfare();
+        if (game.level >= TOTAL_LEVELS) {
+          finishCampaign();
+          game.scene = 'RESULT'; // 五關全破 → 最終結算
+        } else {
+          enterShop('pass');
+        }
+      } else {
+        game.failCounts[game.level] = (game.failCounts[game.level] || 0) + 1;
+        game.wallet += consolation;
+        sound.playWarn();
+        game.scene = 'LEVEL_FAIL';
+      }
+    }
+
+    // 五關全破的綜合評級
+    function getCampaignRank() {
+      const sumTargets = LEVELS.reduce((a, l) => a + l.target, 0);
+      const ratio = game.totalMoney / sumTargets;
+      let rank = 'C';
+      let rankTitle = '見習壽司學徒';
+      if (ratio >= 1.6 && game.stars >= 4.0) {
+        rank = 'S';
+        rankTitle = '傳說級壽司之神！';
+      } else if (ratio >= 1.35) {
+        rank = 'A';
+        rankTitle = '超人氣排隊名店！';
+      } else if (ratio >= 1.15) {
+        rank = 'B';
+        rankTitle = '口碑穩定職人店鋪';
+      }
+      return { rank, rankColor: GRADE_COLORS[rank], rankTitle };
+    }
+
+    function finishCampaign() {
+      const rk = getCampaignRank();
+      const prev = store.campaignBest;
+      const isNewBest = !prev || game.totalMoney > prev.totalMoney;
+      game.finalReport = {
+        rank: rk.rank,
+        rankColor: rk.rankColor,
+        rankTitle: rk.rankTitle,
+        totalMoney: game.totalMoney,
+        served: game.totalServed,
+        maxCombo: game.runMaxCombo,
+        upCount: UPGRADES.reduce((a, u) => a + upLv(u.id), 0),
+        isNewBest,
+        prevBest: prev ? prev.totalMoney : 0
+      };
+      if (isNewBest) {
+        store.campaignBest = { totalMoney: game.totalMoney, rank: rk.rank, date: getTodayKey() };
+        saveStore();
+      }
+      prepareShareFile('campaign');
+    }
+
+    function finishDaily() {
+      const spec = game.dailySpec;
+      const score = calcDailyScore(game.money, game.stars, game.maxCombo);
+      const grade = getDailyGrade(score);
+      const prev = store.daily[spec.key];
+      const isNewBest = !prev || score > prev.score;
+      const plays = (prev && prev.plays ? prev.plays : 0) + 1;
+      if (isNewBest) {
+        store.daily[spec.key] = {
+          score, grade, mod: spec.name, plays,
+          money: Math.max(0, Math.round(game.money)),
+          stars: +game.stars.toFixed(1),
+          maxCombo: game.maxCombo,
+          served: game.servedCustomers
+        };
+      } else {
+        prev.plays = plays;
+      }
+      const keys = Object.keys(store.daily).sort();
+      while (keys.length > 90) delete store.daily[keys.shift()];
+      saveStore();
+
+      game.dailyReport = {
+        key: spec.key,
+        mod: spec.name,
+        modDesc: spec.desc,
+        score, grade, isNewBest,
+        prevBest: prev ? prev.score : 0,
+        money: game.money,
+        stars: game.stars,
+        maxCombo: game.maxCombo,
+        served: game.servedCustomers,
+        bestScore: store.daily[spec.key].score,
+        streak: getDailyStreak(),
+        plays
+      };
+      game.particles = [];
+      game.smokePuffs = [];
+      game.floatingTexts = [];
+      sound.playFinishFanfare();
+      game.scene = 'DAILY_RESULT';
+      prepareShareFile('daily');
+    }
+
+    // ============================================================================
+    // 分享成績：分享文字 + 成績圖片卡（支援手機分享面板，不支援時自動複製文字）
+    // ============================================================================
+    function getShareUrl() {
+      try {
+        if (location && /^https?:$/.test(location.protocol)) return location.origin + location.pathname;
+      } catch (e) {}
+      return GAME_SHARE_URL_FALLBACK;
+    }
+
+    function buildShareText(kind) {
+      const url = getShareUrl();
+      if (kind === 'daily') {
+        const r = game.dailyReport;
+        return [
+          `🍣 極速迴轉！壽司大作戰・每日挑戰 ${r.key}`,
+          `📅 今日特色「${r.mod}」｜評級 ${r.grade}`,
+          `🏆 得分 ${r.score}（💰$${Math.max(0, Math.round(r.money))} ⭐${r.stars.toFixed(1)} 🔥x${r.maxCombo}）`,
+          r.streak > 1 ? `🔥 已連續挑戰 ${r.streak} 天` : '',
+          '你能超越我嗎？👇',
+          url
+        ].filter(Boolean).join('\n');
+      }
+      const f = game.finalReport;
+      return [
+        '🍣 極速迴轉！壽司大作戰・五關全破！',
+        `🏆 評級 ${f.rank}「${f.rankTitle}」`,
+        `💰 累計營業額 $${f.totalMoney}｜😊 服務 ${f.served} 位｜🔥 最高連擊 x${f.maxCombo}`,
+        '你能挑戰成功嗎？👇',
+        url
+      ].join('\n');
+    }
+
+    function getShareCardData(kind) {
+      if (kind === 'daily') {
+        const r = game.dailyReport;
+        return {
+          sub1: `📅 每日挑戰  ${r.key}`,
+          sub2: `今日特色「${r.mod}」`,
+          grade: r.grade,
+          color: GRADE_COLORS[r.grade],
+          bigLabel: '得分',
+          bigValue: String(r.score),
+          rows: [
+            ['💰 營業額', `$${Math.max(0, Math.round(r.money))}`],
+            ['⭐ 店鋪星級', `${r.stars.toFixed(1)} / 5.0`],
+            ['🔥 最高連擊', `Combo x${r.maxCombo}`]
+          ],
+          tagline: r.streak > 1 ? `🔥 已連續挑戰 ${r.streak} 天` : '你能超越我嗎？'
+        };
+      }
+      const f = game.finalReport;
+      return {
+        sub1: '🏆 五關全破！',
+        sub2: `「${f.rankTitle}」`,
+        grade: f.rank,
+        color: f.rankColor,
+        bigLabel: '累計營業額',
+        bigValue: `$${f.totalMoney}`,
+        rows: [
+          ['😊 服務顧客', `${f.served} 位`],
+          ['🔥 最高連擊', `Combo x${f.maxCombo}`],
+          ['🛠 店鋪升級', `${f.upCount} 級`]
+        ],
+        tagline: '你能挑戰成功嗎？'
+      };
+    }
+
+    // 繪製 600x800 的成績圖片卡
+    function buildShareCardCanvas(kind) {
+      const d = getShareCardData(kind);
+      const W = 600, H = 800;
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      const c = cv.getContext('2d');
+      const rr = (x, y, w, h, r) => {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      };
+      const fit = (text, weight, size, maxW) => {
+        let sz = size;
+        c.font = `${weight} ${sz}px sans-serif`;
+        while (sz > 10 && c.measureText(text).width > maxW) {
+          sz -= 1;
+          c.font = `${weight} ${sz}px sans-serif`;
+        }
+      };
+
+      const bg = c.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#5a3a24');
+      bg.addColorStop(1, '#2b1a10');
+      c.fillStyle = bg;
+      c.fillRect(0, 0, W, H);
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = i % 2 === 0 ? '#c62828' : '#b71c1c';
+        rr(14 + i * 96, -10, 90, 56, 10);
+        c.fill();
+      }
+
+      c.fillStyle = 'rgba(72, 38, 16, 0.96)';
+      c.strokeStyle = '#d9a066';
+      c.lineWidth = 5;
+      rr(30, 72, 540, 90, 20);
+      c.fill();
+      c.stroke();
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#ffd54f';
+      fit('🍣 極速迴轉！壽司大作戰', 'bold', 34, 500);
+      c.fillText('🍣 極速迴轉！壽司大作戰', 300, 118);
+
+      c.fillStyle = '#ffe0b2';
+      fit(d.sub1, 'bold', 26, 540);
+      c.fillText(d.sub1, 300, 200);
+      c.fillStyle = '#fff3e0';
+      fit(d.sub2, 'normal', 22, 540);
+      c.fillText(d.sub2, 300, 238);
+
+      c.fillStyle = '#fff8ee';
+      c.strokeStyle = '#d9a066';
+      c.lineWidth = 6;
+      rr(40, 268, 520, 424, 26);
+      c.fill();
+      c.stroke();
+
+      c.save();
+      c.translate(160, 378);
+      c.rotate(-0.08);
+      c.fillStyle = '#fffdf9';
+      c.strokeStyle = d.color;
+      c.lineWidth = 6;
+      c.beginPath();
+      c.arc(0, 0, 72, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.fillStyle = d.color;
+      c.font = 'bold 16px sans-serif';
+      c.fillText('評級', 0, -42);
+      c.font = 'bold 88px sans-serif';
+      c.fillText(d.grade, 0, 14);
+      c.restore();
+
+      c.fillStyle = '#8d6e63';
+      c.font = 'bold 20px sans-serif';
+      c.fillText(d.bigLabel, 418, 338);
+      c.fillStyle = d.color;
+      fit(d.bigValue, 'bold', 66, 230);
+      c.fillText(d.bigValue, 418, 398);
+
+      d.rows.forEach((row, i) => {
+        const y = 496 + i * 56;
+        c.fillStyle = '#f5ead8';
+        rr(68, y - 24, 464, 46, 12);
+        c.fill();
+        c.textAlign = 'left';
+        c.fillStyle = '#4e342e';
+        c.font = 'bold 22px sans-serif';
+        c.fillText(row[0], 88, y);
+        c.textAlign = 'right';
+        c.fillStyle = '#e65100';
+        c.font = 'bold 24px sans-serif';
+        c.fillText(row[1], 512, y);
+      });
+      c.textAlign = 'center';
+      c.fillStyle = '#bf360c';
+      fit(d.tagline, 'bold', 24, 480);
+      c.fillText(d.tagline, 300, 664);
+
+      c.fillStyle = '#ffe0b2';
+      fit(getShareUrl(), 'normal', 20, 540);
+      c.fillText(getShareUrl(), 300, 738);
+      c.fillStyle = 'rgba(255, 224, 178, 0.6)';
+      c.font = '15px sans-serif';
+      c.fillText('一起來玩極速迴轉壽司吧！', 300, 770);
+      return cv;
+    }
+
+    // 結算時就先把圖片做好（手機瀏覽器要求分享要在點擊當下立刻呼叫）
+    function prepareShareFile(kind) {
+      game.shareFile = null;
+      try {
+        const cv = buildShareCardCanvas(kind);
+        if (cv && cv.toBlob && typeof File !== 'undefined') {
+          cv.toBlob(blob => {
+            if (blob) game.shareFile = new File([blob], 'sushi-express.png', { type: 'image/png' });
+          }, 'image/png');
+        }
+      } catch (e) {}
+    }
+
+    function legacyCopyText(text, done) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) { done(); return; }
+      } catch (e) {}
+      addFloatingText(270, 680, '無法自動複製，請截圖分享', '#ff8a80', 16);
+    }
+
+    function copyShareText(text) {
+      const done = () => {
+        sound.playPop(620, 940, 0.1);
+        addFloatingText(270, 680, '📋 已複製成績，貼到群組分享吧！', '#ffea00', 17);
+      };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, () => legacyCopyText(text, done));
+          return;
+        }
+      } catch (e) {}
+      legacyCopyText(text, done);
+    }
+
+    function doShare(kind) {
+      const text = buildShareText(kind);
+      const file = game.shareFile;
+      const fallback = err => { if (!err || err.name !== 'AbortError') copyShareText(text); };
+      try {
+        if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], text }).catch(fallback);
+          return;
+        }
+        if (navigator.share) {
+          navigator.share({ text }).catch(fallback);
+          return;
+        }
+      } catch (e) {}
+      copyShareText(text);
+    }
+
+    function enterShop(from) {
+      game.shopFrom = from;
+      game.shopFlash = { id: null, t: 0 };
+      game.particles = [];
+      game.smokePuffs = [];
+      game.floatingTexts = [];
+      game.scene = 'SHOP';
+      sound.startBgm('START');
+    }
+
+    // 商店卡片 / 購買鈕的版面座標（繪圖與點擊判定共用）
+    function getShopCardRect(i) { return { x: 24, y: 180 + i * 78, w: 492, h: 70 }; }
+    function getShopBuyRect(i) {
+      const c = getShopCardRect(i);
+      return { x: c.x + 368, y: c.y + 11, w: 116, h: 48 };
+    }
+
+    function buyUpgrade(i) {
+      const u = UPGRADES[i];
+      const lv = upLv(u.id);
+      const r = getShopBuyRect(i);
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      if (lv >= u.max) {
+        addFloatingText(cx, cy - 10, '已是最高等級', '#cfd8dc', 16);
+        sound.playWarn();
+        return;
+      }
+      const cost = u.costs[lv];
+      if (game.wallet < cost) {
+        addFloatingText(cx, cy - 10, `還差 $${cost - game.wallet}`, '#ff8a80', 17);
+        sound.playWarn();
+        return;
+      }
+      game.wallet -= cost;
+      game.upgrades[u.id] = lv + 1;
+      game.shopFlash = { id: u.id, t: 1 };
+      sound.playCoin(4);
+      spawnParticles(cx, cy, '#ffe066', 16, 120);
+      addFloatingText(cx - 60, cy - 10, `${u.name} Lv${lv + 1}!`, '#ffea00', 18);
     }
 
     // ============================================================================
@@ -2019,19 +2733,22 @@
     // 6. 顧客生成與行為邏輯
     // ============================================================================
     function createRandomCustomer(seatIndex) {
-      // 隨機決定顧客類型（普通 58%、大胃王 22%、美食評論家 20%）
-      const roll = Math.random();
+      const rnd = (game.seats[seatIndex] && game.seats[seatIndex].rand) || Math.random;
+      // 依目前關卡的設定決定顧客類型機率
+      const lvSpec = currentLevelSpec();
+      const cw = lvSpec.customerWeights;
+      const roll = rnd();
       let cSpec = CUSTOMER_TYPES.normal;
-      if (roll > 0.78) {
+      if (roll < cw.critic) {
         cSpec = CUSTOMER_TYPES.critic;
-      } else if (roll > 0.56) {
+      } else if (roll < cw.critic + cw.bigEater) {
         cSpec = CUSTOMER_TYPES.bigEater;
       }
 
-      // 隨機決定想吃的壽司（隨時間微幅提高炙燒鮭魚機率）
+      // 依目前關卡的設定決定想吃的壽司
       const sushiKeys = ['tamago', 'tuna', 'salmon', 'seared_salmon'];
-      const weights = [0.26, 0.28, 0.26, 0.20];
-      let r = Math.random();
+      const weights = lvSpec.sushiWeights;
+      let r = rnd();
       let wantedId = 'salmon';
       for (let i = 0; i < sushiKeys.length; i++) {
         if (r < weights[i]) {
@@ -2052,15 +2769,15 @@
         wantedSushi: wantedId,
         needed: cSpec.neededCount,
         eaten: 0,
-        patience: cSpec.patienceTime,
-        maxPatience: cSpec.patienceTime,
+        patience: cSpec.patienceTime * getPatienceMult(),
+        maxPatience: cSpec.patienceTime * getPatienceMult(),
         starGain: cSpec.starGain,
         starPenalty: cSpec.starPenalty,
         chewTimer: 0,          // >0 代表正在咀嚼享用中
         criticWarnCooldown: 0, // 避免評論家對同盤洗版提示
         enterAnim: 0,          // 0 -> 1 彈跳入座動畫
-        hairColor: hairColors[Math.floor(Math.random() * hairColors.length)],
-        shirtColor: clothesColors[Math.floor(Math.random() * clothesColors.length)]
+        hairColor: hairColors[Math.floor(rnd() * hairColors.length)],
+        shirtColor: clothesColors[Math.floor(rnd() * clothesColors.length)]
       };
     }
 
@@ -2104,7 +2821,8 @@
         count: customer.needed,
         isBigEaterBonus: customer.type === 'bigEater',
         scaleAnim: 1.35,
-        pulse: 0
+        pulse: 0,
+        age: 0
       };
 
       seat.customer = null;
@@ -2262,31 +2980,48 @@
       game.prep.torchEnter = 0;
     }
 
-    // 點擊回收顧客桌上的空盤堆
-    function collectEmptyPlates(seat) {
+    // 一疊空盤可收到的金額（含升級加成與大胃王雙倍）
+    function getOrderAmount(ep) {
+      const base = getSushiPrice(ep.sushiId) * ep.count;
+      return ep.isBigEaterBonus ? base * 2 : base;
+    }
+
+    // 第一次達到本關目標時給予提示
+    function checkTargetReached() {
+      if (game.mode === 'daily') return;
+      const target = getLevelTarget();
+      if (!game.targetReached && game.money >= target) {
+        game.targetReached = true;
+        addFloatingText(270, 130, '🎉 已達成本關目標！', '#ffea00', 22);
+        spawnParticles(270, 130, '#ffe066', 24, 150);
+      }
+    }
+
+    // 回收顧客桌上的空盤堆（玩家點擊，或由「收盤機器人」自動觸發）
+    function collectEmptyPlates(seat, isAuto = false) {
       if (!seat.emptyPlates) return;
       const ep = seat.emptyPlates;
-      const basePrice = SUSHI_TYPES[ep.sushiId].price * ep.count;
-      const orderAmount = ep.isBigEaterBonus ? basePrice * 2 : basePrice;
+      const orderAmount = getOrderAmount(ep);
 
-      // 累積 5 秒內收盤 Combo
+      // 累積時限內收盤 Combo
       game.combo += 1;
       if (game.combo > game.maxCombo) {
         game.maxCombo = game.combo;
       }
-      game.comboTimer = COMBO_WINDOW;
+      game.comboTimer = getComboWindow();
 
-      const comboTip = game.combo * 2;
+      const comboTip = Math.round(game.combo * 2 * getTipMult());
       const totalEarned = orderAmount + comboTip;
       game.money += totalEarned;
 
       sound.playCoin(game.combo);
       spawnParticles(seat.x, seat.y + 42, '#ffe066', 16, 110);
 
+      const prefix = isAuto ? '🤖 ' : '';
       if (ep.isBigEaterBonus) {
-        addFloatingText(seat.x, seat.y + 15, `疊盤雙倍! +$${orderAmount}`, '#ffab40', 21);
+        addFloatingText(seat.x, seat.y + 15, `${prefix}疊盤雙倍! +$${orderAmount}`, '#ffab40', 21);
       } else {
-        addFloatingText(seat.x, seat.y + 20, `+$${orderAmount}`, '#69f0ae', 20);
+        addFloatingText(seat.x, seat.y + 20, `${prefix}+$${orderAmount}`, '#69f0ae', 20);
       }
 
       if (game.combo >= 2) {
@@ -2296,7 +3031,8 @@
       }
 
       seat.emptyPlates = null;
-      seat.spawnCooldown = 1.1 + Math.random() * 1.2;
+      seat.spawnCooldown = (1.1 + seat.rand() * 1.2) * getSpawnMul();
+      checkTargetReached();
     }
 
     // 點擊銷毀軌道上變黑發臭的壽司（扣除 $10 清潔費）
@@ -2337,6 +3073,15 @@
           ft.life -= dt;
           if (ft.life <= 0) game.floatingTexts.splice(i, 1);
         }
+        if (game.shopFlash && game.shopFlash.t > 0) {
+          game.shopFlash.t = Math.max(0, game.shopFlash.t - dt * 1.6);
+        }
+        return;
+      }
+
+      // 0. 每關開場說明畫面（倒數期間遊戲暫停）
+      if (game.introTimer > 0) {
+        game.introTimer -= dt;
         return;
       }
 
@@ -2344,10 +3089,7 @@
       game.timeLeft -= dt;
       if (game.timeLeft <= 0) {
         game.timeLeft = 0;
-        sound.stopTorchSizzle();
-        sound.stopBgm();
-        sound.playFinishFanfare();
-        game.scene = 'RESULT';
+        finishLevel();
         return;
       }
 
@@ -2366,7 +3108,7 @@
         game.prep.torchEnter = Math.min(1, game.prep.torchEnter + dt * 9.5);
 
         if (game.prep.hasRice && game.prep.topping === 'salmon') {
-          game.prep.searProgress += dt / 1.0; // 1.0 秒蓄力完成
+          game.prep.searProgress += dt / getSearTime(); // 依「強力噴槍」等級決定蓄力秒數
 
           // 鮭魚表面受熱迸出金黃油花火星粒子 (Sparks)
           if (Math.random() < 0.72) {
@@ -2434,6 +3176,14 @@
           if (seat.emptyPlates.scaleAnim > 1) {
             seat.emptyPlates.scaleAnim = Math.max(1, seat.emptyPlates.scaleAnim - dt * 2.5);
           }
+          // 「收盤機器人」升級：空盤放置一段時間後自動收錢
+          const autoDelay = getAutoDelay();
+          if (autoDelay !== Infinity) {
+            seat.emptyPlates.age = (seat.emptyPlates.age || 0) + dt;
+            if (seat.emptyPlates.age >= autoDelay) {
+              collectEmptyPlates(seat, true);
+            }
+          }
         } else if (!seat.customer) {
           seat.spawnCooldown -= dt;
           if (seat.spawnCooldown <= 0) {
@@ -2473,7 +3223,7 @@
               }
 
               seat.customer = null;
-              seat.spawnCooldown = 1.6 + Math.random() * 1.4;
+              seat.spawnCooldown = (1.6 + seat.rand() * 1.4) * getSpawnMul();
             }
           }
         }
@@ -2494,7 +3244,7 @@
         }
 
         // 繞行滿 3 圈變黑發臭（乾掉）
-        if (plate.laps >= SPOIL_LAPS && !plate.spoiled) {
+        if (plate.laps >= getSpoilLaps() && !plate.spoiled) {
           plate.spoiled = true;
           const pt = getBeltPoint(plate.u);
           addFloatingText(pt.x, pt.y - 18, '壽司發臭了!', '#ce93d8', 15);
@@ -2515,12 +3265,12 @@
 
                 if (cust.eaten + inFlight < seat.customer.needed) {
                   // 美食評論家只拿取繞行 < 1 圈的新鮮壽司
-                  if (cust.type === 'critic' && plate.travelDist >= 1.0) {
+                  if (cust.type === 'critic' && plate.travelDist >= getCriticFreshLaps()) {
                     if (cust.criticWarnCooldown <= 0) {
                       cust.criticWarnCooldown = 2.2;
                       sound.playWarn();
                       const warnX = Math.max(95, Math.min(LOGICAL_WIDTH - 95, seat.x));
-                      addFloatingText(warnX, seat.y + 34, '新鮮度不足! (需<1圈)', '#ff8a80', 14);
+                      addFloatingText(warnX, seat.y + 34, `新鮮度不足! (需<${fmtNum(getCriticFreshLaps())}圈)`, '#ff8a80', 14);
                     }
                   } else {
                     feedCustomer(seat, cust, plate.sushiId);
@@ -3185,7 +3935,7 @@
       }
 
       // 回收金額標籤膠囊
-      const rawAmount = spec.price * count * (isBigEaterBonus ? 2 : 1);
+      const rawAmount = getSushiPrice(sushiId) * count * (isBigEaterBonus ? 2 : 1);
       const badgeY = -count * 8 - 19;
       ctx.fillStyle = isBigEaterBonus ? '#ff6f00' : '#2e7d32';
       drawRoundRect(-41, badgeY - 11, 82, 21, 10.5);
@@ -3232,7 +3982,7 @@
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🍣 極速迴轉壽司', 88, 25);
+      ctx.fillText(game.mode === 'daily' ? '📅 每日挑戰' : `🍣 第 ${game.level} / ${TOTAL_LEVELS} 關`, 88, 25);
 
       // 店鋪星級 (1～5星)
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -3281,14 +4031,35 @@
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       drawRoundRect(12, 48, 250, 33, 8);
       ctx.fill();
-      ctx.fillStyle = '#ffecb3';
+      const isDailyHud = game.mode === 'daily';
+      const hudBest = isDailyHud ? store.daily[game.dailySpec.key] : null;
+      const hudTarget = isDailyHud ? (hudBest ? Math.max(1, hudBest.money) : 0) : getLevelTarget();
+      const hudReached = hudTarget > 0 && game.money >= hudTarget;
+      let hudLabel;
+      if (isDailyHud) {
+        hudLabel = hudTarget <= 0 ? '📅 今日首戰' : (hudReached ? `🆕 超越最佳 $${hudTarget}` : `🏆 今日最佳 $${hudTarget}`);
+      } else {
+        hudLabel = hudReached ? `✅ 已達標 $${hudTarget}` : `🎯 目標 $${hudTarget}`;
+      }
+      ctx.fillStyle = hudReached ? '#b9f6ca' : '#ffecb3';
       ctx.font = 'bold 13px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('💰 營業額', 24, 65);
+      ctx.fillText(hudLabel, 24, 62);
       ctx.fillStyle = game.money < 0 ? '#ff6b6b' : '#69f0ae';
       ctx.font = 'bold 20px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText(`$${game.money}`, 248, 65);
+      ctx.fillText(`$${game.money}`, 248, 62);
+
+      // 目標進度條
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      drawRoundRect(20, 74, 234, 4, 2);
+      ctx.fill();
+      const hudProg = hudTarget > 0 ? Math.max(0, Math.min(1, game.money / hudTarget)) : 0;
+      if (hudProg > 0) {
+        ctx.fillStyle = hudReached ? '#69f0ae' : '#ffca28';
+        drawRoundRect(20, 74, Math.max(4, 234 * hudProg), 4, 2);
+        ctx.fill();
+      }
 
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       drawRoundRect(272, 48, 256, 33, 8);
@@ -3302,7 +4073,7 @@
       drawRoundRect(398, 60, 116, 9, 4.5);
       ctx.fill();
       if (game.combo > 0 && game.comboTimer > 0) {
-        const cRatio = Math.max(0, game.comboTimer / COMBO_WINDOW);
+        const cRatio = Math.max(0, game.comboTimer / getComboWindow());
         ctx.fillStyle = '#ffca28';
         drawRoundRect(398, 60, 116 * cRatio, 9, 4.5);
         ctx.fill();
@@ -3471,11 +4242,11 @@
       } else if (isCritic) {
         ctx.fillStyle = '#ad1457';
         ctx.font = 'bold 10.5px sans-serif';
-        ctx.fillText('評論家<1圈', bx + 49, by + 31);
+        ctx.fillText(`評論家<${fmtNum(getCriticFreshLaps())}圈`, bx + 49, by + 31);
       } else {
         ctx.fillStyle = '#6d4c41';
         ctx.font = 'bold 10.5px sans-serif';
-        ctx.fillText(`$${SUSHI_TYPES[cust.wantedSushi].price} / 1盤`, bx + 49, by + 31);
+        ctx.fillText(`$${getSushiPrice(cust.wantedSushi)} / 1盤`, bx + 49, by + 31);
       }
 
       // 底部耐心值進度條（綠 -> 黃 -> 紅）
@@ -3606,6 +4377,7 @@
 
         if (seat.emptyPlates) {
           drawEmptyPlateStack(seat.x, seat.y, seat.emptyPlates);
+          if (getAutoDelay() !== Infinity) drawAutoCollectRing(seat);
         }
       }
     }
@@ -3775,7 +4547,7 @@
       );
       ctx.font = 'bold 11px sans-serif';
       ctx.fillStyle = (assets.loadedFlags.bg && assets.bg) ? '#ffe0b2' : '#6d4c41';
-      ctx.fillText('滿 3 圈變壞需點擊銷毀 (-$10)', BELT_GEOM.centerX, cy + 9);
+      ctx.fillText(`滿 ${getSpoilLaps()} 圈變壞需點擊銷毀 (-$10)`, BELT_GEOM.centerX, cy + 9);
 
       // 繪製循環軌道上的所有壽司盤
       for (const plate of game.beltPlates) {
@@ -3921,7 +4693,7 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
         const statusLabel = game.prep.topping
-          ? `${SUSHI_TYPES[game.prep.topping].name} ($${SUSHI_TYPES[game.prep.topping].price}) — 請選擇下方軌道出餐`
+          ? `${SUSHI_TYPES[game.prep.topping].name} ($${getSushiPrice(game.prep.topping)}) — 請選擇下方軌道出餐`
           : '醋飯已就緒（請選擇配料）';
         ctx.fillText(statusLabel, 288, PREP_STAGE.y + PREP_STAGE.h - 10);
       }
@@ -4114,7 +4886,7 @@
 
       ctx.fillStyle = '#ffe0b2';
       ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('雙層軌道 × 炙燒噴槍 × 90 秒直身壽司經營挑戰', 270, 126);
+      ctx.fillText('雙層軌道 × 炙燒噴槍 × 5 大關卡 × 升級商店', 270, 126);
 
       // 2x2 四款壽司盤價位小卡
       const demoSushis = ['tamago', 'tuna', 'salmon', 'seared_salmon'];
@@ -4232,7 +5004,47 @@
       ctx.font = 'bold 26px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('開始營業！', sBtn.x + sBtn.w / 2, sBtn.y + sBtn.h / 2);
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('開始營業！', sBtn.x + sBtn.w / 2, sBtn.y + sBtn.h / 2 - 8);
+      ctx.font = '12.5px sans-serif';
+      ctx.fillText('5 大關卡 × 升級商店', sBtn.x + sBtn.w / 2, sBtn.y + sBtn.h / 2 + 17);
+
+      // 每日挑戰按鈕
+      const dBtn = UI_BUTTONS.dailyBtn;
+      const dHover = isPointInRect(game.pointer.x, game.pointer.y, dBtn);
+      ctx.fillStyle = dHover ? '#0d47a1' : '#1565c0';
+      ctx.strokeStyle = '#e3f2fd';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(dBtn.x, dBtn.y, dBtn.w, dBtn.h, 33);
+      ctx.fill();
+      ctx.stroke();
+      const todayBest = store.daily[getTodayKey()];
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('📅 每日挑戰', dBtn.x + dBtn.w / 2, dBtn.y + dBtn.h / 2 - 8);
+      ctx.font = '12.5px sans-serif';
+      ctx.fillText(todayBest ? `今日最佳 ${todayBest.score} 分・${todayBest.grade}` : '每日新題目・公平競技', dBtn.x + dBtn.w / 2, dBtn.y + dBtn.h / 2 + 17);
+
+      // 5 大關卡 × 升級商店提示條
+      ctx.fillStyle = 'rgba(72, 38, 16, 0.96)';
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(24, 898, 492, 46, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const todaySpec = getDailySpec(getTodayKey());
+      const streakNow = getDailyStreak();
+      const line1 = `📅 今日挑戰「${todaySpec.name}」・${todayBest ? '今日最佳 ' + todayBest.score + ' 分' : '尚未挑戰'}`;
+      setFitFont(line1, 'bold', 14, 470);
+      ctx.fillText(line1, 270, 913);
+      ctx.fillStyle = '#ffe0b2';
+      const line2 = `${todaySpec.desc}${streakNow > 0 ? '・🔥 連續 ' + streakNow + ' 天' : ''}`;
+      setFitFont(line2, 'normal', 12.5, 470);
+      ctx.fillText(line2, 270, 931);
 
       // 右上靜音按鈕
       const mBtn = UI_BUTTONS.mute;
@@ -4276,26 +5088,10 @@
       ctx.font = 'bold 24px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🏮 本日營業結算報告 🏮', 270, 97);
+      ctx.fillText('🏆 五關全破！總結算 🏆', 270, 97);
 
       // 計算綜合評級 (S / A / B / C)
-      const totalScore = game.money + game.stars * 45 + game.maxCombo * 8;
-      let rank = 'C';
-      let rankColor = '#546e7a';
-      let rankTitle = '見習壽司學徒';
-      if (totalScore >= 580 && game.stars >= 4.0) {
-        rank = 'S';
-        rankColor = '#d84315';
-        rankTitle = '傳說級壽司之神！';
-      } else if (totalScore >= 380) {
-        rank = 'A';
-        rankColor = '#ef6c00';
-        rankTitle = '超人氣排隊名店！';
-      } else if (totalScore >= 220) {
-        rank = 'B';
-        rankColor = '#2e7d32';
-        rankTitle = '口碑穩定職人店鋪';
-      }
+      const { rank, rankColor, rankTitle } = getCampaignRank();
 
       // 上方置中大型綜合評級印章
       ctx.save();
@@ -4329,11 +5125,13 @@
       }
 
       // 各項統計列
+      const upCount = UPGRADES.reduce((a, u) => a + upLv(u.id), 0);
+      const upMax = UPGRADES.reduce((a, u) => a + u.max, 0);
       const stats = [
-        { label: '💰 總營業額', val: `$${game.money}`, color: '#2e7d32' },
-        { label: '😊 服務顧客數', val: `${game.servedCustomers} 位`, color: '#1565c0' },
-        { label: '🔥 最高連擊數', val: `Combo x${game.maxCombo}`, color: '#e65100' },
-        { label: '⭐ 店鋪最終星級', val: `${game.stars.toFixed(1)} / 5.0 星`, color: '#f57f17' }
+        { label: '💰 五關累計營業額', val: `$${game.totalMoney}`, color: '#2e7d32' },
+        { label: '😊 服務顧客總數', val: `${game.totalServed} 位`, color: '#1565c0' },
+        { label: '🔥 全程最高連擊', val: `Combo x${game.runMaxCombo}`, color: '#e65100' },
+        { label: '🛠 店鋪升級', val: `${upCount} / ${upMax} 級`, color: '#6a1b9a' }
       ];
 
       stats.forEach((st, idx) => {
@@ -4353,6 +5151,24 @@
         ctx.fillText(st.val, 462, ry + 1);
       });
 
+      // 個人最佳紀錄 + 分享
+      const fr = game.finalReport;
+      if (fr) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (fr.isNewBest) {
+          ctx.fillStyle = '#e65100';
+          ctx.font = 'bold 17px sans-serif';
+          ctx.fillText('🆕 個人最佳紀錄！', 270, 676);
+        } else {
+          ctx.fillStyle = '#8d6e63';
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillText(`個人最佳 $${fr.prevBest}`, 270, 676);
+        }
+      }
+      drawActionButton(UI_BUTTONS.resultShare, '📤 分享成績', '#1565c0', '#0d47a1', 20);
+      drawActionButton(UI_BUTTONS.resultCopy, '📋 複製文字', '#6d4c41', '#4e342e', 20);
+
       // 再玩一局按鈕
       const rBtn = UI_BUTTONS.restartBtn;
       const hover = isPointInRect(game.pointer.x, game.pointer.y, rBtn);
@@ -4368,6 +5184,638 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('再玩一局！', rBtn.x + rBtn.w / 2, rBtn.y + rBtn.h / 2);
+      drawActionButton(UI_BUTTONS.homeBtn, '🏠 回首頁', '#8d6e63', '#6d4c41', 22);
+
+      drawEffects();
+    }
+
+    // ============================================================================
+    // 10-B. 關卡開場 / 升級商店 / 營業失敗 畫面
+    // ============================================================================
+    function setFitFont(text, weight, size, maxW, minSize = 9) {
+      let sz = size;
+      ctx.font = `${weight} ${sz}px sans-serif`;
+      while (sz > minSize && ctx.measureText(text).width > maxW) {
+        sz -= 0.5;
+        ctx.font = `${weight} ${sz}px sans-serif`;
+      }
+    }
+
+    function drawMenuBackdrop() {
+      if (assets.loadedFlags.bg && assets.bg) {
+        drawImageCover(assets.bg, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT, 0.35);
+        ctx.fillStyle = 'rgba(28, 15, 7, 0.66)';
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      } else {
+        const g = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+        g.addColorStop(0, '#5a3a24');
+        g.addColorStop(1, '#2b1a10');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      }
+    }
+
+    function drawMuteButton() {
+      const mBtn = UI_BUTTONS.mute;
+      ctx.fillStyle = sound.muted ? '#546e7a' : '#5d4037';
+      drawRoundRect(mBtn.x, mBtn.y, mBtn.w, mBtn.h, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '17px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sound.muted ? '🔇' : '🔊', mBtn.x + mBtn.w / 2, mBtn.y + mBtn.h / 2 + 1);
+    }
+
+    // 空盤旁的「收盤機器人」自動收錢倒數圈
+    function drawAutoCollectRing(seat) {
+      const ep = seat.emptyPlates;
+      const delay = getAutoDelay();
+      if (!ep || delay === Infinity) return;
+      const prog = Math.max(0, Math.min(1, (ep.age || 0) / delay));
+      const cx = seat.x + 40;
+      const cy = seat.y + 46;
+      ctx.save();
+      ctx.fillStyle = 'rgba(30, 20, 12, 0.78)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4fc3f7';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🤖', cx, cy + 1);
+      ctx.restore();
+    }
+
+    // 每關開場說明（疊在遊戲畫面上，倒數結束後正式開始營業）
+    function drawLevelIntro() {
+      const t = game.introTimer;
+      const alpha = Math.max(0, Math.min(1, (INTRO_TIME - t) / 0.35, t / 0.4));
+      const lv = currentLevelSpec();
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(20, 10, 5, 0.62)';
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      ctx.fillStyle = 'rgba(72, 38, 16, 0.98)';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 5;
+      drawRoundRect(24, 300, 492, 262, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe0b2';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(game.mode === 'daily' ? `DAILY CHALLENGE  ${game.dailySpec.key}` : `LEVEL  ${game.level} / ${TOTAL_LEVELS}`, 270, 332);
+
+      ctx.fillStyle = '#ffd54f';
+      setFitFont(lv.name, 'bold', 34, 440);
+      ctx.fillText(lv.name, 270, 378);
+
+      ctx.fillStyle = '#fff3e0';
+      setFitFont(lv.desc, 'normal', 15, 440);
+      ctx.fillText(lv.desc, 270, 420);
+
+      ctx.strokeStyle = 'rgba(255, 224, 178, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(60, 446);
+      ctx.lineTo(480, 446);
+      ctx.stroke();
+
+      ctx.fillStyle = '#69f0ae';
+      ctx.font = 'bold 19px sans-serif';
+      if (game.mode === 'daily') {
+        const ib = store.daily[game.dailySpec.key];
+        ctx.fillText(ib ? `🏆 今日最佳  ${ib.score} 分` : '🏆 今日首戰，衝高分吧！', 270, 478);
+      } else {
+        ctx.fillText(`🎯 目標營業額  $${getLevelTarget()}`, 270, 478);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`⏱ 營業時間  ${game.levelDuration} 秒`, 270, 512);
+
+      const discount = getFailDiscount();
+      if (game.mode === 'daily') {
+        ctx.fillStyle = '#b3e5fc';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText('⚖️ 公平競技：不使用升級，人人同題', 270, 530);
+      } else if (discount > 0) {
+        ctx.fillStyle = '#ffcc80';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(`💪 連敗減免：目標已降低 ${Math.round(discount * 100)}%`, 270, 530);
+      }
+      ctx.fillStyle = 'rgba(255, 224, 178, 0.55)';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('點擊畫面可略過', 270, 549);
+      ctx.restore();
+    }
+
+    // 升級商店
+    function drawShopScreen() {
+      drawMenuBackdrop();
+      const rep = game.levelReport;
+      const isPass = game.shopFrom === 'pass';
+      const nextNo = isPass ? game.level + 1 : game.level;
+      const nextLv = LEVELS[nextNo - 1];
+
+      // 標題木牌
+      ctx.fillStyle = 'rgba(72, 38, 16, 0.96)';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 4;
+      drawRoundRect(24, 12, 446, 52, 16);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd54f';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const title = isPass ? `🎉 第 ${rep.level} 關完成！升級商店` : `🏪 升級商店（重新挑戰第 ${game.level} 關）`;
+      setFitFont(title, 'bold', 22, 420);
+      ctx.fillText(title, 247, 39);
+      drawMuteButton();
+
+      // 結算摘要
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
+      ctx.strokeStyle = '#8d6e63';
+      ctx.lineWidth = 3;
+      drawRoundRect(24, 72, 492, 100, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      const lines = isPass
+        ? [
+            { t: `第 ${rep.level} 關「${rep.name}」過關 ✔`, c: '#2e7d32', w: 'bold', sz: 15 },
+            { t: `本關營業額 $${rep.money}（目標 $${rep.target}）`, c: '#4e342e', w: 'normal', sz: 13 },
+            { t: `星級獎金 ★${rep.stars.toFixed(1)} → +$${rep.starBonus}`, c: '#f57f17', w: 'normal', sz: 13 },
+            rep.settled > 0
+              ? { t: `含營業結束自動結帳 $${rep.settled}`, c: '#6d4c41', w: 'normal', sz: 12 }
+              : { t: `最高連擊 x${rep.maxCombo}・服務 ${rep.served} 位顧客`, c: '#6d4c41', w: 'normal', sz: 12 }
+          ]
+        : [
+            { t: `第 ${rep.level} 關「${rep.name}」未達標 ✘`, c: '#c62828', w: 'bold', sz: 15 },
+            { t: `營業額 $${rep.money} / 目標 $${rep.target}`, c: '#4e342e', w: 'normal', sz: 13 },
+            { t: `安慰獎金 +$${rep.consolation} 已入帳`, c: '#f57f17', w: 'normal', sz: 13 },
+            { t: '升級之後再挑戰會更有把握！', c: '#6d4c41', w: 'normal', sz: 12 }
+          ];
+      ctx.textAlign = 'left';
+      lines.forEach((ln, idx) => {
+        ctx.fillStyle = ln.c;
+        setFitFont(ln.t, ln.w, ln.sz, 270);
+        ctx.fillText(ln.t, 42, 92 + idx * 21);
+      });
+
+      // 可用資金
+      ctx.fillStyle = '#4e2c14';
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(330, 82, 176, 80, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('💰 可用資金', 418, 102);
+      ctx.fillStyle = '#69f0ae';
+      setFitFont(`$${game.wallet}`, 'bold', 32, 160);
+      ctx.fillText(`$${game.wallet}`, 418, 135);
+
+      // 升級卡片
+      UPGRADES.forEach((u, i) => {
+        const r = getShopCardRect(i);
+        const lv = upLv(u.id);
+        const maxed = lv >= u.max;
+        const cost = maxed ? 0 : u.costs[lv];
+        const affordable = !maxed && game.wallet >= cost;
+        const flash = game.shopFlash.id === u.id ? game.shopFlash.t : 0;
+
+        ctx.fillStyle = maxed ? '#efe3cf' : (affordable ? '#fffaf0' : '#f3eadc');
+        ctx.strokeStyle = flash > 0 ? '#ffd54f' : (maxed ? '#a1887f' : (affordable ? '#e0a458' : '#bca58a'));
+        ctx.lineWidth = flash > 0 ? 4.5 : 2.5;
+        drawRoundRect(r.x, r.y, r.w, r.h, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        // 圖示
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#e0d4c8';
+        ctx.lineWidth = 1.5;
+        drawRoundRect(r.x + 10, r.y + 11, 48, 48, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#000';
+        ctx.font = '26px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(u.icon, r.x + 34, r.y + 36);
+
+        // 名稱與等級點
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#3e2723';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(u.name, 94, r.y + 21);
+        const nameW = ctx.measureText(u.name).width;
+        for (let k = 0; k < u.max; k++) {
+          const px = 94 + nameW + 16 + k * 15;
+          ctx.beginPath();
+          ctx.arc(px, r.y + 21, 5, 0, Math.PI * 2);
+          ctx.fillStyle = k < lv ? '#f9a825' : '#e0d6cc';
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = '#8d6e63';
+          ctx.stroke();
+        }
+
+        // 效果說明
+        if (!maxed) {
+          const nextTxt = `▶ ${u.desc(lv + 1)}`;
+          ctx.fillStyle = '#2e7d32';
+          setFitFont(nextTxt, 'bold', 13, 280);
+          ctx.fillText(nextTxt, 94, r.y + 41);
+          const curTxt = `目前：${u.desc(lv)}`;
+          ctx.fillStyle = '#8d6e63';
+          setFitFont(curTxt, 'normal', 11.5, 280);
+          ctx.fillText(curTxt, 94, r.y + 58);
+        } else {
+          const curTxt = `✔ ${u.desc(lv)}`;
+          ctx.fillStyle = '#6d4c41';
+          setFitFont(curTxt, 'bold', 13, 280);
+          ctx.fillText(curTxt, 94, r.y + 41);
+          ctx.fillStyle = '#8d6e63';
+          ctx.font = '11.5px sans-serif';
+          ctx.fillText('已達最高等級', 94, r.y + 58);
+        }
+
+        // 購買鈕
+        const b = getShopBuyRect(i);
+        ctx.textAlign = 'center';
+        if (maxed) {
+          ctx.fillStyle = '#a1887f';
+          ctx.strokeStyle = '#d7ccc8';
+          ctx.lineWidth = 2;
+          drawRoundRect(b.x, b.y, b.w, b.h, 12);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 16px sans-serif';
+          ctx.fillText('已滿級', b.x + b.w / 2, b.y + b.h / 2);
+        } else {
+          ctx.fillStyle = affordable ? '#2e7d32' : '#8d6e63';
+          ctx.strokeStyle = affordable ? '#c8e6c9' : '#d7ccc8';
+          ctx.lineWidth = 2;
+          drawRoundRect(b.x, b.y, b.w, b.h, 12);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = affordable ? '#ffffff' : '#e0d4c8';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(affordable ? `升級 Lv${lv + 1}` : '資金不足', b.x + b.w / 2, b.y + 15);
+          ctx.font = 'bold 20px sans-serif';
+          ctx.fillText(`$${cost}`, b.x + b.w / 2, b.y + 34);
+        }
+      });
+
+      // 下一關預告
+      ctx.fillStyle = 'rgba(255, 252, 245, 0.96)';
+      ctx.strokeStyle = '#8d6e63';
+      ctx.lineWidth = 3;
+      drawRoundRect(24, 728, 492, 62, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#bf360c';
+      const nextTitle = isPass
+        ? `下一關：第 ${nextNo} 關「${nextLv.name}」`
+        : `重新挑戰：第 ${nextNo} 關「${nextLv.name}」`;
+      setFitFont(nextTitle, 'bold', 16, 460);
+      ctx.fillText(nextTitle, 270, 748);
+      ctx.fillStyle = '#4e342e';
+      const nextInfo = `營業 ${nextLv.duration + getExtraTime()} 秒・目標 $${getLevelTarget(nextNo)}・${nextLv.desc}`;
+      setFitFont(nextInfo, 'normal', 12.5, 460);
+      ctx.fillText(nextInfo, 270, 772);
+
+      // 開始下一關按鈕
+      const nb = UI_BUTTONS.shopNext;
+      const hover = isPointInRect(game.pointer.x, game.pointer.y, nb);
+      ctx.fillStyle = hover ? '#2e7d32' : '#388e3c';
+      ctx.strokeStyle = '#e8f5e9';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(nb.x, nb.y, nb.w, nb.h, 33);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isPass ? `開始第 ${nextNo} 關 ▶` : `重新挑戰第 ${nextNo} 關 ▶`, nb.x + nb.w / 2, nb.y + nb.h / 2);
+
+      ctx.fillStyle = '#ffe0b2';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('💡 升級永久有效；沒花完的資金會保留到下一次商店', 270, 896);
+
+      drawEffects();
+    }
+
+    // 營業未達標畫面（可直接重試，或先去商店升級）
+    function drawLevelFailScreen() {
+      drawBackgroundAndSeats();
+      drawDualTracks();
+      drawKitchenWorkspace();
+
+      ctx.fillStyle = 'rgba(28, 16, 10, 0.82)';
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const rep = game.levelReport;
+
+      ctx.fillStyle = '#fff8ee';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 6;
+      drawRoundRect(28, 120, 484, 730, 24);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#6d2a1a';
+      drawRoundRect(75, 94, 390, 54, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('😢 營業未達標', 270, 121);
+
+      ctx.fillStyle = '#4e2c14';
+      setFitFont(`第 ${rep.level} 關「${rep.name}」`, 'bold', 22, 430);
+      ctx.fillText(`第 ${rep.level} 關「${rep.name}」`, 270, 196);
+
+      // 目標進度條
+      const ratio = Math.max(0, Math.min(1, rep.money / rep.target));
+      ctx.fillStyle = '#e8dcc8';
+      drawRoundRect(58, 228, 424, 34, 17);
+      ctx.fill();
+      if (ratio > 0) {
+        ctx.fillStyle = '#ef6c00';
+        drawRoundRect(58, 228, Math.max(34, 424 * ratio), 34, 17);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = 'rgba(60, 30, 10, 0.65)';
+      ctx.lineWidth = 3;
+      ctx.font = 'bold 16px sans-serif';
+      ctx.strokeText(`$${rep.money} / 目標 $${rep.target}`, 270, 246);
+      ctx.fillText(`$${rep.money} / 目標 $${rep.target}`, 270, 246);
+
+      ctx.fillStyle = '#c62828';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`還差 $${Math.max(0, rep.target - rep.money)}`, 270, 292);
+
+      const stats = [
+        { label: '😊 服務顧客數', val: `${rep.served} 位`, color: '#1565c0' },
+        { label: '🔥 最高連擊數', val: `Combo x${rep.maxCombo}`, color: '#e65100' },
+        { label: '⭐ 店鋪星級', val: `${rep.stars.toFixed(1)} / 5.0 星`, color: '#f57f17' }
+      ];
+      stats.forEach((st, idx) => {
+        const ry = 360 + idx * 62;
+        ctx.fillStyle = '#f5ead8';
+        drawRoundRect(58, ry - 24, 424, 48, 12);
+        ctx.fill();
+        ctx.fillStyle = '#4e342e';
+        ctx.font = 'bold 17px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(st.label, 78, ry + 1);
+        ctx.fillStyle = st.color;
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(st.val, 462, ry + 1);
+      });
+
+      // 安慰獎金與資金
+      ctx.fillStyle = '#fff3d6';
+      ctx.strokeStyle = '#e0a458';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(58, 520, 424, 76, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e65100';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(`🎁 安慰獎金 +$${rep.consolation}`, 270, 546);
+      ctx.fillStyle = '#2e7d32';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`目前可用資金 $${game.wallet}`, 270, 574);
+
+      const canShop = game.wallet >= 50;
+      ctx.fillStyle = '#5d4037';
+      ctx.font = '14px sans-serif';
+      ctx.fillText(canShop ? '💡 資金足夠，先去商店升級再挑戰會輕鬆很多！' : '💡 多用「特急直送」並盡快收盤，Combo 小費很可觀！', 270, 628);
+      const nextDiscount = getFailDiscount(rep.level);
+      if (nextDiscount > 0) {
+        ctx.fillStyle = '#e65100';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(`💪 連敗減免：下次目標降為 $${getLevelTarget(rep.level)}（-${Math.round(nextDiscount * 100)}%）`, 270, 656);
+      }
+
+      // 按鈕
+      const rb = UI_BUTTONS.failRetry;
+      const hoverR = isPointInRect(game.pointer.x, game.pointer.y, rb);
+      ctx.fillStyle = hoverR ? '#2e7d32' : '#388e3c';
+      ctx.strokeStyle = '#e8f5e9';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(rb.x, rb.y, rb.w, rb.h, 32);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 23px sans-serif';
+      ctx.fillText('重新挑戰本關', rb.x + rb.w / 2, rb.y + rb.h / 2);
+
+      const sb = UI_BUTTONS.failShop;
+      const hoverS = isPointInRect(game.pointer.x, game.pointer.y, sb);
+      ctx.fillStyle = hoverS ? '#e65100' : '#ef6c00';
+      ctx.strokeStyle = '#fff3e0';
+      ctx.lineWidth = 3.5;
+      drawRoundRect(sb.x, sb.y, sb.w, sb.h, 29);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('🏪 先去升級商店', sb.x + sb.w / 2, sb.y + sb.h / 2);
+
+      drawEffects();
+    }
+
+    // ============================================================================
+    // 10-C. 每日挑戰結算畫面（得分、個人排行榜、分享）
+    // ============================================================================
+    function drawActionButton(rect, label, bg, hoverBg, size = 20) {
+      const hover = isPointInRect(game.pointer.x, game.pointer.y, rect);
+      ctx.fillStyle = hover ? hoverBg : bg;
+      ctx.strokeStyle = '#fff3e0';
+      ctx.lineWidth = 3;
+      drawRoundRect(rect.x, rect.y, rect.w, rect.h, rect.h / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${size}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2);
+    }
+
+    function drawDailyResultScreen() {
+      drawBackgroundAndSeats();
+      drawDualTracks();
+      drawKitchenWorkspace();
+
+      ctx.fillStyle = 'rgba(28, 16, 10, 0.82)';
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const r = game.dailyReport;
+      const gradeColor = GRADE_COLORS[r.grade];
+
+      ctx.fillStyle = '#fff8ee';
+      ctx.strokeStyle = '#d9a066';
+      ctx.lineWidth = 6;
+      drawRoundRect(28, 96, 484, 784, 24);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1a4a8a';
+      drawRoundRect(75, 70, 390, 54, 14);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#ffe082';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📅 每日挑戰完成！', 270, 97);
+
+      ctx.fillStyle = '#4e2c14';
+      const sub = `${r.key}・今日特色「${r.mod}」`;
+      setFitFont(sub, 'bold', 16, 440);
+      ctx.fillText(sub, 270, 152);
+
+      // 評級印章
+      ctx.save();
+      ctx.translate(140, 234);
+      ctx.rotate(-0.08);
+      ctx.fillStyle = '#fffdf9';
+      ctx.strokeStyle = gradeColor;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = gradeColor;
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('評級', 0, -30);
+      ctx.font = 'bold 64px sans-serif';
+      ctx.fillText(r.grade, 0, 10);
+      ctx.restore();
+
+      // 得分
+      ctx.fillStyle = '#8d6e63';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('本次得分', 350, 198);
+      ctx.fillStyle = gradeColor;
+      setFitFont(String(r.score), 'bold', 56, 220);
+      ctx.fillText(String(r.score), 350, 242);
+      if (r.isNewBest) {
+        ctx.fillStyle = '#e65100';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(r.prevBest > 0 ? '🆕 刷新今日最佳！' : '🆕 今日首次紀錄！', 350, 284);
+      } else {
+        ctx.fillStyle = '#8d6e63';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText(`今日最佳 ${r.bestScore}`, 350, 284);
+      }
+
+      // 得分明細
+      const rows = [
+        { label: '💰 營業額', val: `$${Math.max(0, Math.round(r.money))}`, color: '#2e7d32' },
+        { label: '⭐ 店鋪星級', val: `${r.stars.toFixed(1)} × 20 = +${Math.round(r.stars * 20)}`, color: '#f57f17' },
+        { label: '🔥 最高連擊', val: `x${r.maxCombo} × 5 = +${r.maxCombo * 5}`, color: '#e65100' }
+      ];
+      rows.forEach((row, i) => {
+        const ry = 336 + i * 48;
+        ctx.fillStyle = '#f5ead8';
+        drawRoundRect(58, ry - 20, 424, 40, 11);
+        ctx.fill();
+        ctx.fillStyle = '#4e342e';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(row.label, 76, ry + 1);
+        ctx.fillStyle = row.color;
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(row.val, 464, ry + 1);
+      });
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#d84315';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(`🔥 已連續挑戰 ${r.streak} 天`, 270, 494);
+
+      // 個人排行榜 Top 5
+      ctx.fillStyle = '#fff3d6';
+      ctx.strokeStyle = '#e0a458';
+      ctx.lineWidth = 2.5;
+      drawRoundRect(58, 512, 424, 166, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6d4c41';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🏆 我的每日排行 Top 5', 270, 532);
+
+      const top = getDailyTop(5);
+      const medals = ['🥇', '🥈', '🥉', '4', '5'];
+      top.forEach((e, i) => {
+        const ry = 558 + i * 25;
+        if (e.key === r.key) {
+          ctx.fillStyle = 'rgba(255, 193, 7, 0.28)';
+          drawRoundRect(66, ry - 11, 408, 23, 7);
+          ctx.fill();
+        }
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#4e342e';
+        ctx.font = '14px sans-serif';
+        ctx.fillText(medals[i], 84, ry);
+        ctx.textAlign = 'left';
+        ctx.font = '13px sans-serif';
+        ctx.fillText(e.key.slice(5).replace('-', '/'), 110, ry);
+        ctx.fillStyle = '#8d6e63';
+        setFitFont(e.mod || '', 'normal', 12.5, 110);
+        ctx.fillText(e.mod || '', 168, ry);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = GRADE_COLORS[e.grade] || '#546e7a';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.fillText(e.grade, 332, ry);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#2e7d32';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(`${e.score} 分`, 462, ry);
+      });
+      ctx.textBaseline = 'middle';
+
+      drawActionButton(UI_BUTTONS.dailyShare, '📤 分享成績', '#1565c0', '#0d47a1', 20);
+      drawActionButton(UI_BUTTONS.dailyCopy, '📋 複製文字', '#6d4c41', '#4e342e', 20);
+      drawActionButton(UI_BUTTONS.dailyRetry, '再挑戰一次', '#388e3c', '#2e7d32', 20);
+      drawActionButton(UI_BUTTONS.dailyHome, '🏠 回首頁', '#8d6e63', '#6d4c41', 20);
+
+      ctx.fillStyle = '#8d6e63';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('同一天題目固定，多練習就能刷新紀錄；明天會有新題目！', 270, 848);
 
       drawEffects();
     }
@@ -4375,6 +5823,7 @@
     // ============================================================================
     // 11. 座標轉換與滑鼠 / 手機多點觸控互動處理
     // ============================================================================
+    let pendingAction = null; // 分享 / 複製要等「手指放開」才執行（手機瀏覽器要求在放開當下才允許分享）
     let activeSearPointerId = null; // 追蹤正在按住炙燒噴槍的手指 ID，支援雙指同時操作
 
     function isPointInRect(px, py, rect) {
@@ -4418,21 +5867,81 @@
         if (isPointInRect(x, y, UI_BUTTONS.startBtn)) {
           sound.playPop(520, 880, 0.12);
           resetGame();
+        } else if (isPointInRect(x, y, UI_BUTTONS.dailyBtn)) {
+          sound.playPop(520, 880, 0.12);
+          startDaily();
         }
         return;
       }
 
-      // 結算畫面按鈕
+      // 五關全破結算畫面按鈕
       if (game.scene === 'RESULT') {
-        if (isPointInRect(x, y, UI_BUTTONS.restartBtn)) {
+        if (isPointInRect(x, y, UI_BUTTONS.resultShare)) {
+          pendingAction = { type: 'share', kind: 'campaign', pointerId };
+        } else if (isPointInRect(x, y, UI_BUTTONS.resultCopy)) {
+          pendingAction = { type: 'copy', kind: 'campaign', pointerId };
+        } else if (isPointInRect(x, y, UI_BUTTONS.restartBtn)) {
           sound.playPop(520, 880, 0.12);
           resetGame();
+        } else if (isPointInRect(x, y, UI_BUTTONS.homeBtn)) {
+          sound.playPop(520, 880, 0.12);
+          goHome();
+        }
+        return;
+      }
+
+      // 每日挑戰結算畫面按鈕
+      if (game.scene === 'DAILY_RESULT') {
+        if (isPointInRect(x, y, UI_BUTTONS.dailyShare)) {
+          pendingAction = { type: 'share', kind: 'daily', pointerId };
+        } else if (isPointInRect(x, y, UI_BUTTONS.dailyCopy)) {
+          pendingAction = { type: 'copy', kind: 'daily', pointerId };
+        } else if (isPointInRect(x, y, UI_BUTTONS.dailyRetry)) {
+          sound.playPop(520, 880, 0.12);
+          startDaily();
+        } else if (isPointInRect(x, y, UI_BUTTONS.dailyHome)) {
+          sound.playPop(520, 880, 0.12);
+          goHome();
+        }
+        return;
+      }
+
+      // 升級商店
+      if (game.scene === 'SHOP') {
+        for (let i = 0; i < UPGRADES.length; i++) {
+          if (isPointInRectPadded(x, y, getShopBuyRect(i), 4)) {
+            buyUpgrade(i);
+            return;
+          }
+        }
+        if (isPointInRect(x, y, UI_BUTTONS.shopNext)) {
+          sound.playPop(520, 880, 0.12);
+          if (game.shopFrom === 'pass') game.level += 1;
+          startLevel();
+        }
+        return;
+      }
+
+      // 營業未達標畫面
+      if (game.scene === 'LEVEL_FAIL') {
+        if (isPointInRect(x, y, UI_BUTTONS.failRetry)) {
+          sound.playPop(520, 880, 0.12);
+          startLevel();
+        } else if (isPointInRect(x, y, UI_BUTTONS.failShop)) {
+          sound.playPop(520, 880, 0.12);
+          enterShop('fail');
         }
         return;
       }
 
       // 營業中互動判定（針對直身版加大空盤與移動變質盤的手指觸控感應區）
       if (game.scene === 'PLAYING') {
+        // 0. 開場說明畫面：稍等片刻後點擊可略過
+        if (game.introTimer > 0) {
+          if (game.introTimer < INTRO_TIME - 0.6) game.introTimer = 0;
+          return;
+        }
+
         // 1. 點擊回收顧客桌上的空盤堆
         for (const seat of game.seats) {
           if (seat.emptyPlates) {
@@ -4532,7 +6041,15 @@
       }
     }
 
-    function handlePointerUp(pointerId = 'mouse') {
+    function handlePointerUp(pointerId = 'mouse', allowActions = true) {
+      if (pendingAction && (pointerId === 'all' || pendingAction.pointerId === pointerId)) {
+        const act = pendingAction;
+        pendingAction = null;
+        if (allowActions && pointerId !== 'all') {
+          if (act.type === 'share') doShare(act.kind);
+          else copyShareText(buildShareText(act.kind));
+        }
+      }
       if (pointerId === 'mouse' || pointerId === 'all') {
         game.pointer.down = false;
       }
@@ -4550,7 +6067,7 @@
     canvas.addEventListener('mousedown', e => handlePointerDown(e.clientX, e.clientY, 'mouse'));
     window.addEventListener('mousemove', e => handlePointerMove(e.clientX, e.clientY, 'mouse'));
     window.addEventListener('mouseup', () => handlePointerUp('mouse'));
-    canvas.addEventListener('mouseleave', () => handlePointerUp('mouse'));
+    canvas.addEventListener('mouseleave', () => handlePointerUp('mouse', false));
     window.addEventListener('blur', () => handlePointerUp('all'));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) handlePointerUp('all');
@@ -4609,8 +6126,15 @@
         drawKitchenWorkspace();
         drawHUD();
         drawEffects();
+        if (game.introTimer > 0) drawLevelIntro();
+      } else if (game.scene === 'SHOP') {
+        drawShopScreen();
+      } else if (game.scene === 'LEVEL_FAIL') {
+        drawLevelFailScreen();
       } else if (game.scene === 'RESULT') {
         drawResultScreen();
+      } else if (game.scene === 'DAILY_RESULT') {
+        drawDailyResultScreen();
       }
 
       requestAnimationFrame(mainLoop);
